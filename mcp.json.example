@@ -2,16 +2,12 @@
   "mcpServers": {
     "relay-mcp": {
       "command": "python",
-      "args": ["-m", "handoff_mcp"],
-      "cwd": "<项目目录绝对路径>",
+      "args": ["<安装目录>/server_entry.py"],
       "env": {
         "HANDOFF_BACKUP_MODE": "openai",
         "HANDOFF_BACKUP_BASE_URL": "http://127.0.0.1:11434",
         "HANDOFF_BACKUP_MODEL": "qwen2.5-coder:7b-instruct",
-        "HANDOFF_BACKUP_API_KEY": "",
-        "HANDOFF_BACKUP_TIMEOUT_MS": "120000",
-        "HANDOFF_BACKUP_MAX_TOKENS": "4096",
-        "HANDOFF_BACKUP_TEMPERATURE": "0.2"
+        "HANDOFF_BACKUP_API_KEY": ""
       }
     }
   }
