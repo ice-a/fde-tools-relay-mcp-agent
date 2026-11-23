@@ -11,7 +11,13 @@ pending → awaiting_primary
         └─ 主模型 review_handoff(retry) → 对同一步再次委派
 ```
 
-委派只在两种事件上触发：主模型拒绝本步（`report_primary_result` 判定为 refused / inability）、主模型审阅时选择 `retry`。主模型 `accept` 后本步结束，推进下一步。
+委派在三种事件上触发：
+
+1. **主动委派**：用户或技能明确要求本地模型接手 → `delegate_step`，对 `pending` / `awaiting_primary` 步骤直接委派，不经过主模型尝试与拒绝判定。
+2. **拒绝后委派**：`report_primary_result` 判定为 refused / inability。
+3. **审阅重试**：主模型 `review_handoff(retry)`，对同一步发起下一轮委派。
+
+三种入口都计入 `attempt`、受同一组终止条件约束；委派完成后都必须经 `review_handoff(accept|retry)` 才能推进下一步。主模型 `accept` 后本步结束。
 
 ## 终止原因
 

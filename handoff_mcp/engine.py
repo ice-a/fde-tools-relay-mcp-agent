@@ -382,6 +382,44 @@ class HandoffEngine:
             self._save(session)
             return self._envelope(session, step)
 
+    def delegate_step(
+        self,
+        session_id: str,
+        step_id: str,
+        *,
+        reason: str = "",
+        feedback: str = "",
+    ) -> dict[str, Any]:
+        """主动委派：跳过主模型尝试与拒绝判定，直接把当前步骤交给小模型。"""
+        with self._lock:
+            session = self._load(session_id)
+            self._require_active(session)
+            step = self._find_step(session, step_id)
+            if step["status"] == "pending":
+                step["status"] = "awaiting_primary"
+                step["next_action"] = "continue"
+            elif step["status"] != "awaiting_primary":
+                raise InvalidStepStateError(
+                    f"步骤 {step_id} 当前状态为 {step['status']}，"
+                    "只能主动委派 pending 或 awaiting_primary 步骤"
+                )
+            note = reason[:200]
+            combined = "；".join(p for p in (note, feedback[:500]) if p)
+            if combined:
+                step["input"]["feedback"] = combined
+            step["attempts"].append(
+                {
+                    "n": step["attempt"],
+                    "actor": "primary",
+                    "verdict": "proactive",
+                    "reason": note,
+                    "at": _now(),
+                }
+            )
+            self._delegate(session, step, feedback=combined)
+            self._save(session)
+            return self._envelope(session, step)
+
     def review_handoff(
         self,
         session_id: str,

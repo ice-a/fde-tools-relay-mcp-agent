@@ -113,6 +113,43 @@ class HandoffFlowTests(unittest.TestCase):
         self.assertEqual(env["refusal"], None)
         self.assertEqual(engine.session_status(started["session_id"])["state"], "running")
 
+    def test_proactive_delegation_without_refusal(self):
+        engine, started = make_engine(self.tmp.name, [{"content": '{"answer": "proactive"}'}])
+        sid = started["session_id"]
+        env = engine.delegate_step(sid, "s1", reason="用户指定本地模型接手")
+        self.assertEqual(env["status"], "delegated")
+        self.assertEqual(env["actor"], "backup")
+        self.assertEqual(env["attempt"], 1)
+        self.assertIsNone(env["refusal"])
+        self.assertIn("用户指定本地模型接手", env["input"]["feedback"])
+        self.assertEqual(env["output"]["content"], '{"answer": "proactive"}')
+        accepted = engine.review_handoff(sid, "s1", "accept")
+        self.assertEqual(accepted["status"], "completed")
+        self.assertEqual(accepted["actor"], "backup")
+
+    def test_proactive_delegation_retry_redelegates(self):
+        engine, started = make_engine(
+            self.tmp.name,
+            [{"content": '{"answer": "a"}'}, {"content": '{"answer": "b"}'}],
+        )
+        sid = started["session_id"]
+        first = engine.delegate_step(sid, "s1", reason="主动交给本地模型")
+        self.assertEqual(first["attempt"], 1)
+        second = engine.review_handoff(sid, "s1", "retry", feedback="再试一次")
+        self.assertEqual(second["attempt"], 2)
+        self.assertEqual(second["input"]["feedback"], "再试一次")
+        self.assertEqual(second["status"], "delegated")
+
+    def test_proactive_delegation_respects_terminal_state(self):
+        engine, started = make_engine(self.tmp.name, policy={"max_attempts": 1})
+        sid = started["session_id"]
+        env = engine.delegate_step(sid, "s1", reason="主动委派")
+        self.assertEqual(env["status"], "delegated")
+        terminal = engine.review_handoff(sid, "s1", "retry")
+        self.assertEqual(terminal["terminal_reason"], "max_attempts_reached")
+        with self.assertRaises(Exception):
+            engine.delegate_step(sid, "s1", reason="终止后不应再委派")
+
     def test_refusal_delegates_and_scopes_handoff(self):
         engine, started = make_engine(
             self.tmp.name, [{"content": '{"answer": "local model result"}'}]
@@ -335,7 +372,8 @@ class MCPProtocolTests(unittest.TestCase):
                 names,
                 {
                     "start_session", "get_next_step", "report_primary_result",
-                    "review_handoff", "get_step", "session_status", "abort_session",
+                    "delegate_step", "review_handoff", "get_step", "session_status",
+                    "abort_session",
                 },
             )
             for tool in listed["result"]["tools"]:
@@ -387,6 +425,41 @@ class MCPProtocolTests(unittest.TestCase):
             self.assertTrue(bad["result"]["isError"])
             unknown = server.dispatch({"jsonrpc": "2.0", "id": 6, "method": "nope"})
             self.assertEqual(unknown["error"]["code"], -32601)
+
+    def test_mcp_delegate_step_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = HandoffEngine(
+                MockAdapter([{"content": '{"answer": "mcp-proactive"}'}]), state_dir=tmp
+            )
+            server = MCPServer(engine)
+            started = server.dispatch(
+                {
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {
+                        "name": "start_session",
+                        "arguments": {
+                            "task": "t", "steps": sample_steps(), "session_id": "proactive1",
+                        },
+                    },
+                }
+            )
+            sid = started["result"]["structuredContent"]["session_id"]
+            delegated = server.dispatch(
+                {
+                    "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {
+                        "name": "delegate_step",
+                        "arguments": {
+                            "session_id": sid, "step_id": "s1", "reason": "用户指定本地模型",
+                        },
+                    },
+                }
+            )
+            self.assertFalse(delegated["result"]["isError"])
+            structured = delegated["result"]["structuredContent"]
+            self.assertEqual(structured["status"], "delegated")
+            self.assertIsNone(structured["refusal"])
+            self.assertEqual(structured["output"]["content"], '{"answer": "mcp-proactive"}')
 
     def test_stdio_subprocess_flow(self):
         with tempfile.TemporaryDirectory() as tmp:

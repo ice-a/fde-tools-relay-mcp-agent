@@ -40,6 +40,7 @@ python ~/.workbuddy/skills/relay-mcp/scripts/check_env.py
 1. **拆步骤**：每个 step 只含一个原子目标，`depends_on` 只能引用前序步骤 id。
 2. `start_session(task, steps, policy?)`，取回 `next_step`。
 3. 执行当前步骤：
+   - **主动委派**：用户明确说“这步交给本地模型”，或主模型预判该步会被拒绝 → `delegate_step(session_id, step_id, reason="...", feedback?)`，跳过主模型尝试，server 直接委派小模型。
    - 能完成 → `report_primary_result(..., status="success")`。
    - 被拒绝 / 无法继续 → `report_primary_result(..., status="refused"|"inability", reason="...")`，server 自动委派本地小模型。
 4. 收到 `status="delegated"` 的信封后：
@@ -52,6 +53,7 @@ python ~/.workbuddy/skills/relay-mcp/scripts/check_env.py
 
 - 只把当前步的 `input` 当本步上下文；不要污染其他步骤的载荷。
 - `status` 必须显式传；文本拒绝识别只做兜底。
+- 主动委派后仍必须 `review_handoff(accept|retry)`，不能跳过审阅直接推进下一步。
 - `terminal_reason` 是唯一终止权威；不要自行判断“差不多了”就绕过 review。
 - 用户中止时调用 `abort_session`，不要靠不回复结束。
 - 向用户展示委派结果时说明 `actor`、`attempt` 与 `refusal.reason`，便于审计。

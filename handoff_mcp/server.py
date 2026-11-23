@@ -40,6 +40,7 @@ class MCPServer:
             "start_session": self._start_session,
             "get_next_step": self._get_next_step,
             "report_primary_result": self._report_primary_result,
+            "delegate_step": self._delegate_step,
             "review_handoff": self._review_handoff,
             "get_step": self._get_step,
             "session_status": self._session_status,
@@ -94,6 +95,19 @@ class MCPServer:
             status=status,
             reason=args.get("reason"),
             error=error,
+        )
+
+    def _delegate_step(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._require(args, "session_id", "step_id")
+        reason = args.get("reason", "")
+        feedback = args.get("feedback", "")
+        if not isinstance(reason, str) or not isinstance(feedback, str):
+            raise ValueError("reason 与 feedback 必须是字符串")
+        return self.engine.delegate_step(
+            self._string(args, "session_id"),
+            self._string(args, "step_id"),
+            reason=reason,
+            feedback=feedback,
         )
 
     def _review_handoff(self, args: dict[str, Any]) -> dict[str, Any]:

@@ -27,7 +27,8 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 | `start_session` | 注册任务与步骤 | `task`, `steps`, `policy?`, `session_id?` | `session_id`, `policy`, `next_step`, `progress` |
 | `get_next_step` | 获取下一步（delegated 优先） | `session_id` | `step`, `progress` |
 | `report_primary_result` | 提交主模型本步结果 | `session_id`, `step_id`, `result`, `status?`, `reason?`, `error?` | 单步信封 |
-| `review_handoff` | 审阅委派产物 | `session_id`, `step_id`, `decision: accept|retry`, `feedback?` | 单步信封 |
+| `delegate_step` | **主动委派**当前步骤，无需先尝试/拒绝 | `session_id`, `step_id`, `reason?`, `feedback?` | 单步信封 |
+| `review_handoff` | 审阅委派产物（含主动委派） | `session_id`, `step_id`, `decision: accept|retry`, `feedback?` | 单步信封 |
 | `get_step` | 读取单步信封 | `session_id`, `step_id` | 单步信封 |
 | `session_status` | 会话摘要（无内容） | `session_id` | `state`, `terminal_reason`, `policy`, `progress` |
 | `abort_session` | 显式终止 | `session_id`, `reason?` | `state`, `terminal_reason` |
@@ -71,3 +72,13 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 ```
 
 主模型若在审阅时拒绝：`review_handoff(step_id=s1, decision="retry", feedback="...")`，server 对 **s1** 发起第 N+1 次委派，s2 不会提前开始。
+
+主动委派路径（用户或技能明确要求本地模型接手）：
+
+```
+start_session → delegate_step(s1, reason="用户指定本地模型")
+             → 信封 status=delegated, refusal=null, input.feedback 记录原因
+             → review_handoff(accept|retry)
+```
+
+主动委派跳过主模型尝试与拒绝判定，但仍计入 `attempt`、受 `max_attempts` 约束，且必须通过 `review_handoff` 审阅。`reason` 与 `feedback` 合并写入本步 `input.feedback`，便于主模型核对委派依据。

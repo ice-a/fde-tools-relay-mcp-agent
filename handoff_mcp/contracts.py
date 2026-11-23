@@ -270,6 +270,30 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "annotations": {"readOnlyHint": False, "destructiveHint": False},
     },
     {
+        "name": "delegate_step",
+        "title": "主动委派当前步骤",
+        "description": (
+            "主动把指定步骤交给本地备选小模型，无需主模型先尝试或判定拒绝。"
+            "适用于用户明确要求本地模型接手、或主模型预判该步会被拒绝的场景。"
+            "只能对 pending / awaiting_primary 步骤调用；结果进入 delegated 后仍由 review_handoff 审阅。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string"},
+                "step_id": {"type": "string"},
+                "reason": {
+                    "type": "string",
+                    "description": "主动委派原因，写入本步 input.feedback 供主模型核对。",
+                },
+                "feedback": {"type": "string", "description": "对小模型的补充要求。"},
+            },
+            "required": ["session_id", "step_id"],
+        },
+        "outputSchema": _STEP_ENVELOPE_SCHEMA,
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
+    },
+    {
         "name": "review_handoff",
         "title": "审阅小模型交接结果",
         "description": (

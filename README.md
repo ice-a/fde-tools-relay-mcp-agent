@@ -49,7 +49,9 @@ relay-mcp/
 
 ## 核心契约速览
 
-七个 MCP 工具：`start_session`、`get_next_step`、`report_primary_result`、`review_handoff`、`get_step`、`session_status`、`abort_session`。完整 JSON Schema 由 `tools/list` 暴露，唯一真源是 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。
+八个 MCP 工具：`start_session`、`get_next_step`、`report_primary_result`、`delegate_step`（主动委派）、`review_handoff`、`get_step`、`session_status`、`abort_session`。完整 JSON Schema 由 `tools/list` 暴露，唯一真源是 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。
+
+触发委派有三条路径：用户/技能主动调用 `delegate_step`、主模型结果被判为 refused / inability、主模型审阅时选择 `retry`。三者都计入 `attempt`、受同一终止条件约束，且都必须经 `review_handoff` 审阅。
 
 单步回传信封只含当前步骤的 `input` / `output` / `status`，外加 `attempt`、`next_action`、`terminal_reason` 与仅状态的 `progress`。拒绝判定优先级：显式 `status` → 结构化 `finish_reason`/`error.type` → 中英文文本兜底 → 空输出/schema 判 `inability`。
 
@@ -72,4 +74,4 @@ relay-mcp/
 python -m unittest discover -s tests -v
 ```
 
-19 项测试覆盖：拒绝判定四路径、委派与回传隔离、重复委派、5 类终止、会话恢复、步骤契约校验、MCP 生命周期与工具错误、本地 HTTP 服务真实调用、stdio 子进程全流程。
+23 项测试覆盖：拒绝判定四路径、主动委派（含重试与终止约束）、委派与回传隔离、重复委派、5 类终止、会话恢复、步骤契约校验、MCP 生命周期与工具错误、本地 HTTP 服务真实调用、stdio 子进程全流程。
