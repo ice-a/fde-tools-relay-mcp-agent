@@ -16,7 +16,7 @@ SUPPORTED_PROTOCOL_VERSIONS = (
     "2026-07-28",
 )
 SERVER_NAME = "relay-mcp"
-SERVER_VERSION = "1.3.0"
+SERVER_VERSION = "1.3.1"
 
 # 步骤状态：awaiting_primary 表示等待主模型尝试，delegated 表示等待主模型审阅小模型产物
 STEP_STATUSES = (

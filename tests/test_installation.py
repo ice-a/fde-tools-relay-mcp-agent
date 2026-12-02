@@ -94,6 +94,16 @@ class InstallationTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("git"), "Git is needed to exercise the official update transport")
     def test_installed_mcp_updates_from_fixed_git_source(self):
+        external = self.home / "shared skill storage"
+        external.mkdir()
+        self.skill.parent.parent.mkdir()
+        if os.name == "nt":
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            "New-Item -ItemType Junction -Path $env:RELAY_TEST_LINK -Target $env:RELAY_TEST_TARGET -ErrorAction Stop | Out-Null"],
+                           env={**os.environ, "RELAY_TEST_LINK":str(self.skill.parent), "RELAY_TEST_TARGET":str(external)},
+                           check=True, capture_output=True)
+        else:
+            self.skill.parent.symlink_to(external, target_is_directory=True)
         old = self.make_source(self.home / "old", "1.2.0")
         self.cli("install", "--source", str(old), "--client", "generic")
         upstream = self.make_source(self.home / "upstream")

@@ -4,7 +4,7 @@ description: "使用 Relay MCP 协调授权逆向分析或编码任务中的单�
 metadata:
   display_name_zh: "多 Agent 协作任务板"
   display_name_en: "Relay Agent Workspace"
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # relay-mcp

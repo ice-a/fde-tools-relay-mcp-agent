@@ -17,39 +17,39 @@ class StateLock:
 
     def __enter__(self):
         self.thread_lock.acquire()
-        self.file = None
+        self.fd = None
         try:
-            handle = open(self.path, "a+b")
-            self.file = handle
-            handle.seek(0, os.SEEK_END)
-            if handle.tell() == 0:
-                handle.write(b"0")
-                handle.flush()
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+            self.fd = fd
             deadline = time.monotonic() + 15
             while True:
                 try:
-                    handle.seek(0)
                     if os.name == "nt":
                         import msvcrt
 
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        # Windows accepts a byte-range lock on an empty file. Only
+                        # the owner may initialize that byte for older clients.
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                     else:
                         import fcntl
 
-                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    return self
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
                 except OSError:
                     if time.monotonic() >= deadline:
                         raise ValueError("状态目录正忙，请稍后重试")
                     time.sleep(0.03)
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"0")
+            return self
         except BaseException:
-            if self.file is not None:
-                self.file.close()
+            if self.fd is not None:
+                os.close(self.fd)
             self.thread_lock.release()
             raise
 
     def __exit__(self, *_):
         try:
-            self.file.close()
+            os.close(self.fd)
         finally:
             self.thread_lock.release()

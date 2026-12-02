@@ -85,10 +85,10 @@ class DashboardLaunchTests(unittest.TestCase):
             stdio({"method":"initialize","id":1,"params":{"protocolVersion":"2025-06-18"}},
                   {"method":"tools/list","id":2})
             self.assertFalse((self.state / ".dashboard").exists())
-            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-                rows = list(pool.map(lambda _: stdio(call("list_sessions"))[0]["structuredContent"], range(2)))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                rows = list(pool.map(lambda _: stdio(call("list_sessions"))[0]["structuredContent"], range(6)))
             url = rows[0]["dashboard_url"]
-            self.assertEqual(rows[1]["dashboard_url"], url)
+            self.assertEqual({row["dashboard_url"] for row in rows}, {url})
             self.assertNotEqual(url, f"http://127.0.0.1:{occupied.server_port}")
             step = {"id":"one", "goal":"Check the UI", "input":{"goal":"Check the UI"}}
             started = stdio(call("start_session", task="Test board", steps=[step], execution_mode="parallel"))

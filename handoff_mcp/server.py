@@ -78,6 +78,11 @@ class MCPServer:
         if args.keys() - {"mode"} or mode not in ("check", "apply"):
             raise ValueError("update_relay 只接受 mode=check 或 apply")
         root = Path(__file__).resolve().parents[1]
+        # The registered entry can pass through a shared skills junction. Its logical
+        # parent owns install.json even when the source files live on another path.
+        entry = Path(sys.argv[0]).absolute()
+        if entry.name == "server_entry.py" and entry.resolve().parent == root:
+            root = entry.parent
         if not (root / ".relay-install.json").is_file() or root.parent.name != "skills":
             raise ValueError("当前 MCP 从源码运行。如需更新共享安装，请在新版源码运行 scripts/setup.py update --source .")
         command = [sys.executable, "-X", "utf8", str(root / "scripts/setup.py"),
