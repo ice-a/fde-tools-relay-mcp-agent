@@ -20,7 +20,8 @@ class InstallationTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="relay install ")
         self.addCleanup(self.temporary.cleanup)
-        self.home = Path(self.temporary.name)
+        # Windows TEMP may use an 8.3 alias; the installer returns resolved paths.
+        self.home = Path(self.temporary.name).resolve()
         self.skill = self.home / ".agents/skills/relay-mcp"
         self.state = self.home / ".agents/relay-mcp/state"
         self.config = self.home / ".claude.json"
