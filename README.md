@@ -26,13 +26,11 @@ python scripts/setup.py doctor --client codex
 
 安装后在宿主中确认 MCP 已连接；必要时重新打开会话。`doctor` 验证实际安装入口的独立 stdio 协议，不等同于宿主连接或真实模型任务已通过。
 
-启动本地只读看板（PowerShell）：
+**打开工作台。** 对已连接的 Agent 说「请调用 Relay 的 `list_sessions`，打开我的任务工作台。」首次成功调用工具会启动本地服务并在桌面打开浏览器。同一状态目录的多个客户端共用一个工作台。若浏览器没有弹出，打开工具返回的 `dashboard_url`。安装和 `doctor` 均不会弹窗。
 
-```powershell
-python "$HOME/.agents/skills/relay-mcp/server_entry.py" --dashboard --state-dir "$HOME/.agents/relay-mcp/state" --port 8765
-```
+**让 AI 上报进度。** 例如「用 Relay 跟踪这次代码检查。每完成一个里程碑，把负责人、进度、实际模型和已知用量更新到工作台，最后提交验证结果。」工作台每两秒刷新变化的内容。未提供的 Token 和费用显示为“未上报”。
 
-打开 `http://127.0.0.1:8765`。自定义安装时使用安装器输出的 `dashboard_command`。界面显示目标、角色、负责人、已上报模型、进度、最近动作、租约、依赖、写入范围、累计 Token 和分币种费用；未知用量显示“未上报”。
+**让 AI 升级软件。** 对 Agent 说「请从官方 GitHub 检查并升级本机 Relay MCP，保留我的任务和配置，告诉我升级前后的版本。」1.3.0 起可调用 `update_relay`。1.2.0 首次升级时，从新下载的官方源码运行 `python scripts/setup.py update --source .`。升级后重新连接 Relay。离线更新、手动启动及无桌面选项见 [安装指南](INSTALL.md)。
 
 ### 一个客户端创建多个子代理
 
@@ -100,7 +98,7 @@ relay-mcp/
 │   ├── multi-agent-workflow.md   逆向任务分工与交接方案
 │   └── single-client-workflow.md 单客户端原生子代理与主 Agent 代报
 ├── scripts/
-│   ├── setup.py                  统一安装、独立 stdio 自检和解除注册
+│   ├── setup.py                  共享安装、升级、独立 stdio 自检和解除注册
 │   ├── install_mcp.py            旧 WorkBuddy 安装兼容
 │   ├── check_env.py              环境自检
 │   ├── client_config.py          Codex / Claude / Cursor 配置生成
@@ -115,7 +113,7 @@ relay-mcp/
 
 ## 核心契约速览
 
-11 个 MCP 工具：`start_session`、`get_next_step`、`report_primary_result`、`delegate_step`、`review_handoff`、`get_step`、`session_status`、`abort_session`，以及 `claim_next_step`、`update_step_progress`、`list_sessions`。完整 JSON Schema 由 `tools/list` 暴露，唯一真源是 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。默认 `sequential` 兼容旧流程，`parallel` 使用任务认领接口。新字段与并发规则见 [references/collaboration-api.md](references/collaboration-api.md)。
+12 个 MCP 工具涵盖会话、认领、进度、交接和软件更新。`tools/list` 返回全部输入和输出字段，定义位于 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。默认 `sequential` 兼容旧流程，`parallel` 使用任务认领接口。见 [接口契约](references/interface-contract.md) 和 [协作 API](references/collaboration-api.md)。
 
 触发委派有三条路径：用户/技能主动调用 `delegate_step`、主模型结果被判为 refused / inability、主模型审阅时选择 `retry`。三者都计入 `attempt`、受同一终止条件约束，且都必须经 `review_handoff` 审阅。
 

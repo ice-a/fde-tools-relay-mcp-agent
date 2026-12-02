@@ -118,7 +118,13 @@ python scripts/setup.py doctor --client generic
 
 ## 3. 启动看板
 
-安装器输出 `dashboard_command` 数组，包含实际 Python、入口和状态目录。按数组顺序执行即可。使用默认目录时：
+桌面客户端第一次成功调用 Relay 工具时，会启动本机工作台并打开浏览器。例如，对 Agent 说「请调用 Relay 的 `list_sessions`，打开任务工作台」。安装、协议初始化、工具发现和 `doctor` 都不会打开浏览器。
+
+使用同一状态目录的客户端共用一个实例，每个实例只尝试自动打开一个标签页。默认端口为 8765，占用时自动选择空闲端口。关闭了标签页，或在无桌面环境运行时，可使用工具返回的 `dashboard_url`。后台工作台连续 30 分钟没有访问会退出，下次工具调用会重新启动。
+
+可在 Relay 的 MCP 环境变量中设置 `RELAY_DASHBOARD`。默认 `auto` 尝试打开浏览器，`server` 只启动本地服务并返回地址，`off` 关闭自动启动。修改后重新连接 MCP。
+
+需要手动运行时，执行安装器输出的 `dashboard_command`。默认目录的示例如下。
 
 Windows PowerShell：
 
@@ -132,7 +138,7 @@ macOS / Linux：
 python3 "$HOME/.agents/skills/relay-mcp/server_entry.py" --dashboard --state-dir "$HOME/.agents/relay-mcp/state" --port 8765
 ```
 
-浏览器打开 `http://127.0.0.1:8765`。该进程需要保持运行；客户端的 stdio MCP 进程由客户端管理。看板地址不是 MCP HTTP endpoint。
+手动模式下，终端显示实际网址，保持这个终端运行即可。客户端连接使用 stdio。
 
 ## 4. 单客户端创建子代理
 
@@ -166,7 +172,7 @@ python3 "$HOME/.agents/skills/relay-mcp/server_entry.py" --dashboard --state-dir
 下载后先读 INSTALL.md；只配置当前工具，使用默认 ~/.agents 共享安装。
 执行统一安装器和 doctor，保留现有其他配置。
 遇到同名冲突先报告差异，不自动使用 --replace。
-安装后告诉我共享安装位置、配置位置、验证结果和看板启动命令。
+安装后告诉我共享安装位置、配置位置和验证结果。宿主连接后调用 list_sessions，给我工作台地址。
 如果需要重新打开会话才能加载 MCP，请明确说明。
 连接可用后，按单客户端工作流创建子代理完成我的后续任务。
 ```
@@ -175,13 +181,35 @@ GitHub 只分发源码和文档。仅能阅读网页、没有执行权限的 Age
 
 ## 6. 升级与解除注册
 
-下载或检出新版本，在新源码目录再次运行相同 `install` 命令。安装器更新自己管理且未被本地修改的文件，保留共享状态和未知文件。运行中的 Python 进程可能仍持有旧代码，升级后重新启动 MCP 会话和看板。
+在任一已接入的 Agent 里可以直接发送以下指令。
+
+```text
+请从官方 GitHub 检查并升级本机 Relay MCP。保留我的任务和客户端配置，
+告诉我原版本、安装后的版本、自检结果，以及是否需要重新连接。
+```
+
+1.3.0 起，`update_relay(mode="check")` 只比较官方 `main` 与已安装文件。`mode="apply"` 下载同一来源，使用已注册的 Python 验证新版，再更新共享包并对实际入口做 stdio 自检。输出含 Git 提交号、版本和 `restart_required`。更新保留注册配置、已有会话和自定义状态目录。遇到用户修改的文件会停止，安装后自检失败会恢复本次改动的文件。所有已连接的宿主应按返回值重连，已打开的看板刷新页面即可加载新版界面。
+
+**1.2.0 首次升级。** 如果 Agent 看不到 `update_relay`，让它下载新版源码，在新源码根目录运行以下命令。需要 Git 的仅是下载步骤，已有源码也可离线执行。自定义共享安装需追加原来的 `--agents-dir`。
 
 ```powershell
-python scripts/setup.py install --client codex --client claude
-python scripts/setup.py doctor --client codex --client claude
+git clone https://github.com/ice-a/fde-tools-relay-mcp-agent.git relay-upgrade
+cd relay-upgrade
+python scripts/setup.py update --source .
+```
 
-# 只解除指定客户端注册
+**已安装 1.3.0 的命令行用法。** 在默认共享目录可以直接检查或升级，macOS / Linux 可把 `python` 替换为 `python3`。
+
+```powershell
+python "$HOME/.agents/skills/relay-mcp/scripts/setup.py" update --check
+python "$HOME/.agents/skills/relay-mcp/scripts/setup.py" update
+```
+
+**更新任务进度。** 在正在执行任务的 Agent 里说「请把刚完成的工作和当前进度更新到 Relay 工作台，报告已知模型和用量，完成验收后再提交结果。」Agent 使用 `update_step_progress` 续租，提交成功结果后服务端显示 100%。子代理不能直接接入时由主 Agent 按实际里程碑代报。
+
+只解除指定客户端注册可运行以下命令。
+
+```powershell
 python scripts/setup.py uninstall --client claude
 ```
 

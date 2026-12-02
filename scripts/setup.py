@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Install one shared Relay skill and register selected local MCP clients.
 
-No downloads, third-party dependencies, provider credentials, or implicit client
-selection. Use --home to exercise the complete lifecycle in an isolated home.
+Only the explicit update command downloads the official repository. Use --home
+to exercise the complete lifecycle in an isolated home.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -24,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 from handoff_mcp.locking import StateLock  # noqa: E402
 
 NAME = "relay-mcp"
+REPOSITORY = "https://github.com/ice-a/fde-tools-relay-mcp-agent.git"
 CLIENTS = ("codex", "claude", "cursor", "workbuddy", "generic")
 ROOT_FILES = ("server_entry.py", "README.md", "INSTALL.md", "SKILL.md", "AGENTS.md",
               "CLAUDE.md", "mcp.json.example", "LICENSE", "LICENSE.md")
@@ -79,6 +81,12 @@ def write_bytes(path: Path, data: bytes, *, expected=MISSING, backup=False) -> b
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(temporary, mode)
+        if path.suffix == ".py" and current is not None and len(current) == len(data):
+            # Timestamp-based pyc caches use whole seconds and file size. Fast upgrades
+            # with an equal-length version string must invalidate the previous bytecode.
+            seconds = int(os.stat(temporary).st_mtime)
+            if seconds == int(path.stat().st_mtime):
+                os.utime(temporary, (seconds - 1, seconds - 1))
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
@@ -212,7 +220,7 @@ def validate_deployment(skill: Path, source: Path, files: dict, replace: bool) -
     return old_files
 
 
-def deploy(skill: Path, source: Path, files: dict, old_files: dict) -> None:
+def deploy(skill: Path, source: Path, files: dict, old_files: dict, *, before=None) -> None:
     if skill != source:
         # A fresh interrupted copy remains recognizable and can be repaired.
         marker = skill / ".relay-install.json"
@@ -221,17 +229,20 @@ def deploy(skill: Path, source: Path, files: dict, old_files: dict) -> None:
                 name: digest(data) for name, data in files.items()}}))
         for name, data in files.items():
             path = skill / name
-            current = read_bytes(path)
+            current = read_bytes(path) if before is None else before[name]
             write_bytes(path, data, expected=current,
                         backup=current is not None and digest(current) != old_files.get(name))
         # Remove only obsolete, unmodified files recorded by this installer.
         for name, checksum in old_files.items():
             if name not in files:
                 current = read_bytes(skill / name)
+                if before is not None and current != before[name]:
+                    raise ValueError(f"文件在检查后发生变化，请重新运行: {skill / name}")
                 if current is not None and digest(current) == checksum:
                     (skill / name).unlink()
     write_bytes(skill / ".relay-install.json",
-                encoded({"schema": 1, "files": {name: digest(data) for name, data in files.items()}}))
+                encoded({"schema": 1, "files": {name: digest(data) for name, data in files.items()}}),
+                expected=MISSING if before is None else before[".relay-install.json"])
 
 
 def registration_plan(client: str, config: Path, home: Path, skill: Path,
@@ -395,19 +406,22 @@ def probe(entry: dict) -> dict:
                             input="".join(json.dumps(item) + "\n" for item in requests),
                             capture_output=True, text=True, encoding="utf-8", timeout=20,
                             cwd=Path(entry["args"][0]).parent.parent,
-                            env={**os.environ, **entry["env"], "HANDOFF_BACKUP_MODE": "mock"})
+                            env={**os.environ, **entry["env"], "HANDOFF_BACKUP_MODE": "mock",
+                                 "RELAY_DASHBOARD": "off"})
     try:
         replies = {item["id"]: item for line in result.stdout.splitlines()
                    if (item := json.loads(line)).get("id") is not None}
         valid = (result.returncode == 0 and all(i in replies and "error" not in replies[i] for i in (1, 2, 3))
                  and not replies[3]["result"].get("isError", False))
         tools = [tool["name"] for tool in replies[2]["result"]["tools"]]
-        valid = valid and {"claim_next_step", "update_step_progress", "list_sessions"}.issubset(tools)
-    except (KeyError, TypeError, ValueError):
+        version = replies[1]["result"]["serverInfo"]["version"]
+        valid = valid and isinstance(version, str) and {"claim_next_step", "update_step_progress", "list_sessions"}.issubset(tools)
+    except (KeyError, TypeError, ValueError, AttributeError):
         valid, tools = False, []
     if not valid:
         raise ValueError("独立 MCP stdio 自检失败；没有验证宿主连接")
-    return {"stdio_initialize": True, "tools_count": len(tools), "list_sessions": True,
+    return {"stdio_initialize": True, "version": version,
+            "tools_count": len(tools), "list_sessions": True,
             "host_connection_verified": False}
 
 
@@ -428,15 +442,115 @@ def doctor(args) -> dict:
             "next": "独立 stdio 自检通过；请在宿主内确认 relay-mcp 已连接，必要时重新打开会话。"}
 
 
+def package_version(data: bytes) -> str:
+    match = re.search(rb'^SERVER_VERSION\s*=\s*["\'](\d+\.\d+\.\d+)["\']\s*$', data, re.MULTILINE)
+    if not match:
+        raise ValueError("无法读取 Relay 的三段版本号")
+    return match[1].decode("ascii")
+
+
+def fetch_official(directory: Path) -> str:
+    git = shutil.which("git")
+    if not git:
+        raise ValueError("更新需要 Git，或提供已下载的新源码目录 --source")
+    environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    proc = subprocess.run([git, "clone", "--quiet", "--depth=1", "--branch", "main",
+                           "--single-branch", REPOSITORY, str(directory)],
+                          capture_output=True, timeout=45, env=environment)
+    if proc.returncode:
+        raise ValueError("无法下载官方 GitHub main，请检查网络，或使用 --source 指定新源码")
+    return subprocess.check_output([git, "-C", str(directory), "rev-parse", "HEAD"],
+                                   text=True, timeout=5).strip()
+
+
+def update(args) -> dict:
+    _, _, skill, registry_path = locations(args)
+    registry = read_json(registry_path)
+    records = registry.get("registrations", {})
+    if (registry.get("schema") != 1 or registry.get("skill_dir") != str(skill)
+            or not isinstance(records, dict) or not records or not (skill / ".relay-install.json").is_file()):
+        raise ValueError("未找到统一安装器管理的有效注册，请先用 install 注册一个客户端")
+    entries = {}
+    clients = []
+    for record in records.values():
+        entry = record["entry"]
+        if (entry["args"] != [str(skill / "server_entry.py")]
+                or not Path(entry["command"]).is_absolute()
+                or entry["env"].get("HANDOFF_STATE_DIR") != registry.get("state_dir")):
+            raise ValueError("注册记录的运行入口或状态目录不一致，请先运行 doctor")
+        # A shared package needs one probe per interpreter, even with multiple hosts.
+        entries[entry["command"]] = entry
+        clients.append(record["client"])
+
+    with tempfile.TemporaryDirectory(prefix="relay-update-") as temporary:
+        staging = Path(temporary).resolve()
+        source = args.source.expanduser().resolve() if args.source else staging / "source"
+        if source == skill or (source / ".relay-install.json").exists():
+            raise ValueError("--source 应指向新版源码，不能使用已安装的副本")
+        revision = None if args.source else fetch_official(source)
+        files = source_files(source)
+        version_file = "handoff_mcp/contracts.py"
+        current = package_version((skill / version_file).read_bytes())
+        available = package_version(files.get(version_file, b""))
+        if tuple(map(int, available.split("."))) < tuple(map(int, current.split("."))):
+            raise ValueError(f"更新源版本 {available} 低于已安装版本 {current}")
+        old = validate_deployment(skill, source, files, False)
+        before = {name: read_bytes(skill / name) for name in set(old) | set(files)}
+        changed = {name for name, data in before.items() if data != files.get(name)}
+        result = {"action": "update", "status": "available" if changed else "current",
+                  "previous_version": current, "installed_version": current, "available_version": available,
+                  "changed_files": len(changed), "revision": revision, "clients": sorted(set(clients)),
+                  "state_dir": registry["state_dir"], "restart_required": False}
+        if args.check:
+            return result
+
+        if changed:
+            for entry in entries.values():
+                candidate = {**entry, "args": [str(source / "server_entry.py")],
+                             "env": {**entry["env"], "HANDOFF_STATE_DIR": str(staging / "probe-state")}}
+                if probe(candidate)["version"] != available:
+                    raise ValueError("新版源码未通过版本自检，已保留原安装")
+
+        marker = ".relay-install.json"
+        before[marker] = read_bytes(skill / marker)
+        new_marker = encoded({"schema": 1, "files": {name: digest(data) for name, data in files.items()}})
+        try:
+            if changed:
+                deploy(skill, source, files, old, before=before)
+            checks = [probe(entry) for entry in entries.values()]
+            if any(row["version"] != available for row in checks):
+                raise ValueError("实际入口的版本与更新源不符")
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            if changed:
+                # Restore just the files touched by this update. Leave unrelated data alone.
+                for name in sorted(changed) + [marker]:
+                    path, original = skill / name, before[name]
+                    deployed = new_marker if name == marker else files.get(name)
+                    if read_bytes(path) != deployed:
+                        continue  # A later edit belongs to its author, not to this rollback.
+                    if original is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        write_bytes(path, original, expected=deployed)
+            raise ValueError(f"更新自检失败，已保留原安装：{exc}") from exc
+        result.update(status="updated" if changed else "current", installed_version=available,
+                      restart_required=bool(changed), probes=checks)
+        return result
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="共享安装 Relay 到 ~/.agents，并注册所选 MCP 客户端")
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("install", "doctor", "uninstall"):
+    for name in ("install", "doctor", "uninstall", "update"):
         sub = commands.add_parser(name)
-        sub.add_argument("--client", action="append", choices=CLIENTS, required=True,
-                         help="可重复；generic 仅生成通用配置，不注册未知宿主")
         sub.add_argument("--home", type=Path, help="显式用户根目录；可用于隔离测试，不改系统 HOME")
         sub.add_argument("--agents-dir", type=Path, help="共享根目录，默认 ~/.agents")
+        if name == "update":
+            sub.add_argument("--source", type=Path, help="使用指定的新源码，默认下载官方 GitHub main")
+            sub.add_argument("--check", action="store_true", help="只比较版本和文件，不应用更新")
+            continue
+        sub.add_argument("--client", action="append", choices=CLIENTS, required=True,
+                         help="可重复；generic 仅生成通用配置，不注册未知宿主")
         sub.add_argument("--config", type=Path, help="单个客户端的配置文件路径")
         if name == "install":
             sub.add_argument("--source", type=Path, default=ROOT, help="已下载的仓库目录")
@@ -450,7 +564,7 @@ def main(argv=None) -> int:
         metadata = agents / NAME
         metadata.mkdir(parents=True, exist_ok=True)
         with StateLock(metadata):
-            result = {"install": install, "doctor": doctor, "uninstall": uninstall}[args.action](args)
+            result = {"install": install, "doctor": doctor, "uninstall": uninstall, "update": update}[args.action](args)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

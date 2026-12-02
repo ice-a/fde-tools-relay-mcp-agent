@@ -16,7 +16,7 @@ SUPPORTED_PROTOCOL_VERSIONS = (
     "2026-07-28",
 )
 SERVER_NAME = "relay-mcp"
-SERVER_VERSION = "1.2.0"
+SERVER_VERSION = "1.3.0"
 
 # 步骤状态：awaiting_primary 表示等待主模型尝试，delegated 表示等待主模型审阅小模型产物
 STEP_STATUSES = (
@@ -472,6 +472,27 @@ TOOL_DEFINITIONS.append({
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     "outputSchema": {"type": "object", "properties": {"sessions": {"type": "array"}}, "required": ["sessions"]},
     "annotations": {"readOnlyHint": True, "destructiveHint": False},
+})
+for _tool in TOOL_DEFINITIONS:
+    _tool["outputSchema"]["properties"]["dashboard_url"] = {
+        "type": "string", "description": "本机工作台地址。关闭或启动失败时省略。"
+    }
+
+TOOL_DEFINITIONS.append({
+    "name": "update_relay", "title": "检查或升级本机 Relay 软件",
+    "description": "检查官方 GitHub main。用户要求升级 Relay 软件时用 apply；上报任务进度请用 update_step_progress。",
+    "inputSchema": {"type": "object", "properties": {
+        "mode": {"type": "string", "enum": ["check", "apply"], "default": "check"}
+    }, "additionalProperties": False},
+    "outputSchema": {"type": "object", "properties": {
+        "status": {"type": "string", "enum": ["available", "current", "updated"]},
+        "previous_version": {"type": "string"}, "installed_version": {"type": "string"},
+        "available_version": {"type": "string"}, "restart_required": {"type": "boolean"},
+        "changed_files": {"type": "integer"}, "revision": {"type": ["string", "null"]},
+        "clients": {"type": "array", "items": {"type": "string"}},
+        "dashboard_url": {"type": "string"}
+    }, "required": ["status", "installed_version", "available_version", "restart_required"]},
+    "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True},
 })
 
 

@@ -1,4 +1,4 @@
-"""MCP stdio server：实现生命周期协商与 11 个协作/交接工具。
+"""MCP stdio server：实现生命周期协商、协作与安装维护工具。
 
 遵循 MCP 2025-06-18：tools/list 暴露 name/description/inputSchema/outputSchema；
 tools/call 返回 content 文本块 + structuredContent；协议错误用 JSON-RPC error，
@@ -8,6 +8,7 @@ tools/call 返回 content 文本块 + structuredContent；协议错误用 JSON-R
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -34,8 +35,9 @@ def _log(message: str) -> None:
 
 
 class MCPServer:
-    def __init__(self, engine: HandoffEngine) -> None:
+    def __init__(self, engine: HandoffEngine, dashboard: Callable[[], str | None] | None = None) -> None:
         self.engine = engine
+        self.dashboard = dashboard
         self.tools: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "start_session": self._start_session,
             "get_next_step": self._get_next_step,
@@ -48,6 +50,7 @@ class MCPServer:
             "claim_next_step": self._claim_next_step,
             "update_step_progress": lambda args: self.engine.update_step_progress(**args),
             "list_sessions": lambda args: self.engine.list_sessions(),
+            "update_relay": self._update_relay,
         }
         self.initialized = False
         self.negotiated_version = PROTOCOL_VERSION
@@ -68,6 +71,25 @@ class MCPServer:
         return value
 
     # ---------- 工具实现 ----------
+
+    @staticmethod
+    def _update_relay(args: dict[str, Any]) -> dict[str, Any]:
+        mode = args.get("mode", "check")
+        if args.keys() - {"mode"} or mode not in ("check", "apply"):
+            raise ValueError("update_relay 只接受 mode=check 或 apply")
+        root = Path(__file__).resolve().parents[1]
+        if not (root / ".relay-install.json").is_file() or root.parent.name != "skills":
+            raise ValueError("当前 MCP 从源码运行。如需更新共享安装，请在新版源码运行 scripts/setup.py update --source .")
+        command = [sys.executable, "-X", "utf8", str(root / "scripts/setup.py"),
+                   "update", "--agents-dir", str(root.parent.parent)]
+        if mode == "check":
+            command.append("--check")
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "更新器执行失败")
+        info = json.loads(result.stdout)
+        info["restart_required"] |= info["installed_version"] != SERVER_VERSION
+        return info
 
     def _start_session(self, args: dict[str, Any]) -> dict[str, Any]:
         self._require(args, "task", "steps")
@@ -207,7 +229,8 @@ class MCPServer:
                         "各客户端用 claim_next_step(agent_id, role, model) 认领 ready 步骤；"
                         "update_step_progress 每个里程碑更新进度/实际模型，且每 5 分钟至少心跳一次续租；"
                         "用量只上报已知累计数，费用须给币种，不可推测。任务完成用 report_primary_result"
-                        "(agent_id, status=success) 提交；list_sessions 查看共享任务板。服务不自动启动客户端 agent。"
+                        "(agent_id, status=success) 提交；list_sessions 查看共享任务板。"
+                        "首次成功调用返回本地工作台地址。用户要求升级软件时用 update_relay(mode=apply)。"
                         "串行兼容：start_session 注册步骤 → 主模型执行本步 → "
                         "report_primary_result 提交结果；若被判定为拒绝，server 自动委派本地小模型并"
                         "返回仅含本步 input/output/status 的信封 → 主模型用 review_handoff "
@@ -257,6 +280,14 @@ class MCPServer:
                         "isError": True,
                     },
                 )
+            if self.dashboard:
+                try:
+                    url = self.dashboard()
+                    if url:
+                        structured["dashboard_url"] = url
+                except Exception as exc:
+                    # A host can deny browser or socket access after the tool already succeeded.
+                    _log(f"工作台暂时无法自动打开: {exc}")
             text = json.dumps(structured, ensure_ascii=False)
             return self._result(
                 request_id,
@@ -273,7 +304,7 @@ class MCPServer:
 
     def serve(self, stream: Any = None, out: Any = None) -> None:
         # MCP stdio is UTF-8, including on Windows with a legacy system code page.
-        for handle in (sys.stdin if stream is None else None, sys.stdout if out is None else None):
+        for handle in (sys.stdin if stream is None else None, sys.stdout if out is None else None, sys.stderr):
             if hasattr(handle, "reconfigure"):
                 handle.reconfigure(encoding="utf-8")
         reader = stream if stream is not None else sys.stdin

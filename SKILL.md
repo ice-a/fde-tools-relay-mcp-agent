@@ -4,7 +4,7 @@ description: "使用 Relay MCP 协调授权逆向分析或编码任务中的单�
 metadata:
   display_name_zh: "多 Agent 协作任务板"
   display_name_en: "Relay Agent Workspace"
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # relay-mcp
@@ -20,6 +20,10 @@ python scripts/setup.py install --client generic
 只配置用户选定的客户端。共享安装和宿主发现入口是两层结构，不假定所有工具会扫描 `.agents`。安装后运行相同客户端的 `doctor`；新注册的 MCP 可能需在宿主确认/启用或新建会话。所有 worker 和看板使用相同的绝对状态目录。
 
 单客户端使用宿主原生子代理；多客户端由各工具运行 worker。Relay 本身不创建子代理、不启动外部客户端、不自动切换模型厂商。子代理无法访问 MCP 时，由协调者按真实执行信息代认领和代报。详细流程见 [单客户端工作流](references/single-client-workflow.md)。
+
+用户说「打开工作台」时，调用 `list_sessions` 并给出返回的 `dashboard_url`。默认桌面环境会自动打开一次。同一状态目录的后续调用复用该地址。
+
+用户说「更新任务进度」时，用已认领步骤的 `agent_id` 和 `claim_token` 调用 `update_step_progress`。用户说「检查 Relay 软件更新」时，调用 `update_relay(mode="check")`。用户要求升级软件时才用 `mode="apply"`，报告 `previous_version`、`installed_version` 和是否需要重连。旧版没有此工具时，按 [INSTALL.md 第 6 节](INSTALL.md#6-升级与解除注册) 从新版源码首次升级。
 
 ## 多 agent 协作流程
 

@@ -8,7 +8,6 @@ Python 3.10+，无第三方运行依赖。按 [INSTALL.md](../INSTALL.md) 使用
 python scripts/client_config.py --client codex
 python scripts/client_config.py --client claude
 python scripts/client_config.py --client cursor
-python server_entry.py --dashboard
 ```
 
 生成器输出绝对 Python/入口路径与统一状态目录。`--output <新文件>` 可保存片段；文件已存在则拒绝覆盖。Codex 片段合并到用户的 `~/.codex/config.toml`；Claude Code JSON 可合并到项目 `.mcp.json`；Cursor / 通用 JSON 请合并到各客户端的 MCP 配置。保留其他 server。`--state-dir` 必须在各处一致。不要用 shell 重定向直接覆盖已有客户端配置。
@@ -22,7 +21,9 @@ claude mcp add --scope user --env "HANDOFF_STATE_DIR=C:/absolute/shared/state" "
 
 上述 CLI 语法已按本机安装版本的 `--help` 检查；各客户端实际启用可能需要确认/重启。本次实现的自动化测试覆盖 MCP stdio 协议，不等同于在每个宿主内完成了一次真实模型任务。
 
-界面默认为 `http://127.0.0.1:8765`，只有只读 `GET /api/board`，不开放远程写 API。该地址不是 MCP HTTP endpoint，客户端必须按 stdio 注册。共享目录包含任务输入/结果，按本机私有数据保管；看板投影不含输入 payload、结果正文和 claim_token，但包含用户填写的任务标题、路径和状态摘要。
+首次成功调用自动打开工作台，以返回的 `dashboard_url` 为准。默认端口 8765 被占用时自动另选。同一状态目录下的客户端复用服务。配置 `RELAY_DASHBOARD=server` 可只启动服务，`off` 关闭自动启动。`GET /api/board` 提供只读摘要，显示用户填写的标题、路径和状态，省略 payload、结果正文和 claim_token。
+
+用户要求检查软件时用 `update_relay(mode="check")`，要求升级时用 `mode="apply"`。重连后按 `initialize.serverInfo.version` 核对版本。上报任务里程碑使用下文的认领和进度接口。
 
 ## 推荐完整调用
 

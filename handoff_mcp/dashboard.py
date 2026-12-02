@@ -2,17 +2,39 @@
 
 from __future__ import annotations
 
+import errno
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
+import socket
+from socketserver import TCPServer
+import time
 from urllib.parse import urlsplit
+import uuid
 
 from .engine import HandoffEngine
+from .dashboard_runtime import read_marker, remember, state_identity
 
 WEB_ROOT = Path(__file__).parent / "web"
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    # SO_REUSEADDR on Windows can bind a second listener on another app's port.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # The address is always numeric loopback; a reverse DNS lookup is unnecessary.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def create_dashboard(engine: HandoffEngine, port: int = 8765) -> ThreadingHTTPServer:
+    health = json.dumps({"ok": True, "service": "relay-mcp-dashboard",
+                         "state_id": state_identity(engine.state_dir), "instance": uuid.uuid4().hex}).encode()
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             # A loopback bind alone does not prevent DNS rebinding.
@@ -33,7 +55,7 @@ def create_dashboard(engine: HandoffEngine, port: int = 8765) -> ThreadingHTTPSe
                     return
                 mime = "application/json; charset=utf-8"
             elif path == "/health":
-                data, mime = b'{"ok":true}', "application/json"
+                data, mime = health, "application/json"
             elif path in ("/", "/app.js", "/style.css"):
                 name = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}[path]
                 data = (WEB_ROOT / name).read_bytes()
@@ -42,6 +64,7 @@ def create_dashboard(engine: HandoffEngine, port: int = 8765) -> ThreadingHTTPSe
             else:
                 self.send_error(404)
                 return
+            self.server.last_access = time.monotonic()
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
@@ -55,15 +78,31 @@ def create_dashboard(engine: HandoffEngine, port: int = 8765) -> ThreadingHTTPSe
         def log_message(self, *_):
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return LoopbackServer(("127.0.0.1", port), Handler)
 
 
-def serve_dashboard(engine: HandoffEngine, port: int = 8765) -> None:
-    server = create_dashboard(engine, port)
-    print(f"Relay dashboard: http://127.0.0.1:{server.server_port}", flush=True)
-    print(f"Shared state: {engine.state_dir.resolve()}", flush=True)
+def serve_dashboard(engine: HandoffEngine, port: int = 8765, *, managed: bool = False) -> None:
     try:
-        server.serve_forever()
+        server = create_dashboard(engine, port)
+    except OSError as exc:
+        occupied = exc.errno in (errno.EADDRINUSE, errno.EACCES) or getattr(exc, "winerror", None) in (10013, 10048)
+        if not managed or not occupied:
+            raise
+        server = create_dashboard(engine, 0)
+    try:
+        runtime = engine.state_dir / ".dashboard"
+        runtime.mkdir(exist_ok=True)
+        remember(runtime / "port", str(server.server_port))
+        if managed:
+            server.timeout = 2
+            server.last_access = time.monotonic()
+            while (time.monotonic() - server.last_access < 1800
+                   and read_marker(runtime / "port") == str(server.server_port)):
+                server.handle_request()
+        else:
+            print(f"Relay dashboard: http://127.0.0.1:{server.server_port}", flush=True)
+            print(f"Shared state: {engine.state_dir.resolve()}", flush=True)
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:

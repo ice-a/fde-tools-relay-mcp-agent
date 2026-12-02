@@ -37,16 +37,13 @@
       '下载后先阅读 INSTALL.md。使用默认 ~/.agents 共享安装，只配置当前工具。',
       `执行 scripts/setup.py install --client ${client} 和对应的 doctor。`,
       '保留其他 MCP 配置；遇到同名冲突先报告，不自动使用 --replace。',
-      '告诉我安装位置、实际验证结果和看板启动命令。',
+      '告诉我安装位置和实际验证结果。连接后调用 list_sessions，给我工作台地址。',
       '需要新建会话加载 MCP 时明确说明，不把配置写入说成已连接。',
       client === 'generic' ? '通用模式只生成配置，请按当前宿主的实际 schema 导入，并明确验证连接。' : '',
       '',
       '连接可用后，读取 references/single-client-workflow.md，按我的任务创建有明确边界的原生子代理。',
       '若没有终端、配置或子代理能力，明确说明限制，不模拟安装或多个角色。'
     ].filter((line, index, all) => line || (index > 0 && all[index - 1])).join('\n');
-    const dashboard = document.getElementById('dashboard-command');
-    dashboard.textContent = `${python} "$HOME/.agents/skills/relay-mcp/server_entry.py" --dashboard --state-dir "$HOME/.agents/relay-mcp/state" --port 8765`;
-    dashboard.parentElement.querySelector('.terminal-code-heading > span').textContent = os === 'windows' ? '安装后 · PowerShell' : '安装后 · Terminal';
   }
 
   function notify(message) {

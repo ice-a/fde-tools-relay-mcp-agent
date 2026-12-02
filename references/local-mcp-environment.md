@@ -39,6 +39,7 @@ python scripts/check_env.py
 |---|---|---|
 | `HANDOFF_STATE_DIR` | 新统一安装为 `~/.agents/relay-mcp/state` | 各客户端与任务板共享的绝对目录；已有旧安装保持其显式配置 |
 | `PYTHONUTF8` | 客户端生成器设为 `1` | 保持 Windows stdio UTF-8 |
+| `RELAY_DASHBOARD` | `auto` | 首次成功调用打开工作台。`server` 只启动服务，`off` 关闭自动启动 |
 | `HANDOFF_BACKUP_MODE` | `openai` | `openai` 或 `mock` |
 | `HANDOFF_BACKUP_BASE_URL` | `http://127.0.0.1:11434` | OpenAI-compatible 基址 |
 | `HANDOFF_BACKUP_MODEL` | `qwen2.5-coder:7b-instruct` | 本地小模型名 |

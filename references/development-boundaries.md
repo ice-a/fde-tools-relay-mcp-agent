@@ -8,7 +8,8 @@
 | 状态与协作负责人 | `handoff_mcp/engine.py`, `handoff_mcp/locking.py` | DAG、认领、租约、fencing、持久化、用量语义 | 客户端配置/界面 |
 | 模型适配负责人 | `handoff_mcp/adapters.py`, `handoff_mcp/refusal.py` | 模型调用、已知 usage 来源、错误归一化 | 任务调度与宿主私有数据 |
 | MCP 与集成负责人 | `handoff_mcp/server.py`, `handoff_mcp/__main__.py`, `server_entry.py`, `scripts/client_config.py`, `scripts/install_mcp.py`, `scripts/check_env.py` | stdio 生命周期、客户端配置、启动入口 | 引擎规则与计费推算 |
-| 界面负责人 | `handoff_mcp/dashboard.py`, `handoff_mcp/web/` | 只读投影接口、响应式界面、已知/未知值呈现 | MCP 写接口、状态文件 |
+| 安装维护负责人 | `scripts/setup.py`, `INSTALL.md` | 共享安装、升级、安装冲突和 stdio 自检 | 任务调度和会话数据 |
+| 界面负责人 | `handoff_mcp/dashboard.py`, `handoff_mcp/dashboard_runtime.py`, `handoff_mcp/web/` | 本地服务自动启动、只读投影、增量刷新、已知/未知值呈现 | MCP 写接口、任务状态文件 |
 | 验证负责人 | `tests/` | 并发/恢复/兼容性测试、浏览器复核、反例 | 直接覆盖实现 agent 的修复 |
 | 协调/文档负责人 | `README.md`, `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `agents/`, 其他说明 | 分派、接口协调、验收与整合 | 未明确分配的实现文件 |
 

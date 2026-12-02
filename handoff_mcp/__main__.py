@@ -20,6 +20,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--state-dir", help="共享状态目录；新安装默认 ~/.agents/relay-mcp/state，兼容已有旧目录")
     parser.add_argument("--dashboard", action="store_true", help="启动只读本地协作界面（单独运行，不占用 MCP stdio）")
+    parser.add_argument("--managed-dashboard", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=8765, help="本地界面端口，默认 8765")
     parser.add_argument(
         "--backup-mode",
@@ -65,9 +66,12 @@ def main() -> None:
     if args.dashboard:
         from .dashboard import serve_dashboard
 
-        serve_dashboard(engine, args.port)
+        serve_dashboard(engine, args.port, managed=args.managed_dashboard)
         return
-    MCPServer(engine).serve()
+    from .dashboard_runtime import DashboardLauncher
+
+    mode = os.getenv("RELAY_DASHBOARD", "auto").strip().lower()
+    MCPServer(engine, dashboard=DashboardLauncher(engine.state_dir, args.port, mode)).serve()
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -374,7 +375,7 @@ class MCPProtocolTests(unittest.TestCase):
                     "start_session", "get_next_step", "report_primary_result",
                     "delegate_step", "review_handoff", "get_step", "session_status",
                     "abort_session",
-                    "claim_next_step", "update_step_progress", "list_sessions",
+                    "claim_next_step", "update_step_progress", "list_sessions", "update_relay",
                 },
             )
             for tool in listed["result"]["tools"]:
@@ -472,6 +473,7 @@ class MCPProtocolTests(unittest.TestCase):
                     "--state-dir", tmp,
                 ],
                 cwd=str(ROOT),
+                env={**os.environ, "RELAY_DASHBOARD": "off"},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

@@ -22,7 +22,7 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 
 步骤是最小可验证工作单元；跨步骤数据只能通过 `depends_on` + artifact 引用；任何工具都只接收或返回当前步骤的 `input`，不携带完整对话历史。
 
-## 十一个工具
+## 十二个工具
 
 | 工具 | 作用 | 关键入参 | 返回 |
 |---|---|---|---|
@@ -37,6 +37,9 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 | `claim_next_step` | 原子领取依赖满足且边界匹配的并行步骤 | `session_id`, `agent_id`, `role?`, `model?`, `lease_seconds?` | `step`, `progress`, `session_id` |
 | `update_step_progress` | 续租，更新当前动作、模型与累计用量 | `session_id`, `step_id`, `agent_id`, `claim_token`, `progress_percent?`, `message?`, `model?`, token / cost 字段 | 单步信封 |
 | `list_sessions` | 读取本机任务板状态 | 无 | `sessions`, `unreadable_sessions`, `generated_at` |
+| `update_relay` | 检查或升级共享安装 | `mode: check（默认）或 apply` | `status`, `installed_version`, `available_version`, `restart_required` |
+
+成功调用工具可附带 `dashboard_url`，指向当前状态目录的本地工作台。客户端在关闭自动启动或服务启动失败时仍可正常处理原工具结果。软件更新仅用于统一安装器管理的副本，从官方 GitHub main 获取源码，任务更新继续使用 `update_step_progress`。
 
 ## 单步回传信封（唯一出队结构）
 

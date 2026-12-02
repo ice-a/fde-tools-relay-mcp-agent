@@ -208,7 +208,7 @@ class CollaborationTests(unittest.TestCase):
         entry = config["mcpServers"]["relay-mcp"]
         def connect():
             proc = subprocess.Popen([entry["command"], *entry["args"]], cwd=self.tmp.name,
-                                    env={**os.environ, **entry["env"], "HANDOFF_BACKUP_MODE": "mock"},
+                                    env={**os.environ, **entry["env"], "HANDOFF_BACKUP_MODE": "mock", "RELAY_DASHBOARD": "off"},
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8")
             responses = queue.Queue()

@@ -76,7 +76,7 @@
 
 下载后先阅读 INSTALL.md。使用默认 ~/.agents 共享安装，只配置当前工具。
 执行安装器和 doctor，保留其他 MCP 配置；同名冲突时先报告，不自动替换。
-告诉我安装位置、验证结果和看板启动命令。需要新建会话加载 MCP 时明确说明。</pre><div class="panel-footer"><span class="small-dot"></span><span>从仓库获取说明，在你的授权环境中安装。</span></div></div>
+告诉我安装位置和验证结果。连接后调用 list_sessions，给我工作台地址。</pre><div class="panel-footer"><span class="small-dot"></span><span>从仓库获取说明，在你的授权环境中安装。</span></div></div>
           <div class="terminal-panel"><div class="terminal-heading"><span class="step-label">B / 手动安装</span><div class="os-selector" role="group" aria-label="选择命令系统"><button type="button" data-os="windows" aria-pressed="true">Windows</button><button type="button" data-os="unix" aria-pressed="false">macOS / Linux</button></div></div><div class="terminal-code-heading"><span id="terminal-label">PowerShell</span><button type="button" class="copy-button dark-copy" data-copy="install-command">复制命令 <span aria-hidden="true">⧉</span></button></div><pre id="install-command"><code>git clone https://github.com/ice-a/fde-tools-relay-mcp-agent.git
 cd fde-tools-relay-mcp-agent
 python scripts/setup.py install --client codex
@@ -121,7 +121,17 @@ python scripts/setup.py doctor --client codex</code></pre><p id="client-note" cl
       </div>
     </section>
 
-    <section class="dashboard-section"><div class="container dashboard-inner"><div><p class="eyebrow">YOUR LOCAL CONTROL ROOM</p><h2>公开的是说明页。<br>任务数据留在本地。</h2><p>启动看板，查看负责人、进度、依赖与已知用量。<br>这个 GitHub Pages 网站不会读取你的本地会话。</p><span class="dashboard-address">本地浏览器 → <code>http://127.0.0.1:8765</code></span></div><div class="dashboard-command"><div class="terminal-code-heading"><span>安装后 · PowerShell</span><button type="button" class="copy-button dark-copy" data-copy="dashboard-command">复制 <span aria-hidden="true">⧉</span></button></div><pre id="dashboard-command">python "$HOME/.agents/skills/relay-mcp/server_entry.py" --dashboard --state-dir "$HOME/.agents/relay-mcp/state" --port 8765</pre><p>其他系统或自定义目录，使用安装器输出的 <code>dashboard_command</code>。</p></div></div></section>
+    <section class="dashboard-section" id="dashboard"><div class="container dashboard-inner"><div><h2>首次调用，<br>自动打开工作台。</h2><p>在本机浏览器查看谁在做什么、进度和已知用量。多个客户端共用同一个任务板。</p><span class="dashboard-address">关闭标签页后，可重新打开工具返回的 <code>dashboard_url</code>。</span></div><div class="dashboard-command"><div class="terminal-code-heading"><span>让 Agent 打开工作台并更新进度</span><button type="button" class="copy-button dark-copy" data-copy="dashboard-prompt">复制 <span aria-hidden="true">⧉</span></button></div><pre id="dashboard-prompt">调用 Relay 的 list_sessions，给我工作台地址。
+跟踪这次任务，在每个里程碑更新进度、当前动作和实际模型。
+仅上报已知用量，完成验收后提交结果。</pre></div></div></section>
+
+    <section class="section container" id="update" aria-labelledby="update-title">
+      <div class="section-heading"><h2 id="update-title">让 Agent 升级 Relay</h2><p class="section-intro">从官方 GitHub main 获取更新。已注册的客户端共用一份安装，任务记录保存在原目录。</p></div>
+      <div class="workflow-prompt"><div class="panel-heading"><h3>复制到已连接的客户端</h3><button type="button" class="copy-button" data-copy="update-prompt">复制提示词 <span aria-hidden="true">⧉</span></button></div><pre id="update-prompt">请检查并升级本机 Relay MCP。调用 update_relay 检查版本并应用更新，
+告诉我原版本、新版本、自检结果和是否需要重连。
+如果当前版本没有这个工具，从官方仓库下载新版，在新源码目录运行
+python scripts/setup.py update --source .</pre><a class="text-link" href="https://github.com/ice-a/fde-tools-relay-mcp-agent/blob/main/INSTALL.md#6-升级与解除注册">查看旧版首次升级和离线更新说明 ↗</a></div>
+    </section>
 
     <section class="section container faq-section" id="faq" aria-labelledby="faq-title"><div><p class="eyebrow">04 / BEFORE YOU GO</p><h2 id="faq-title">几个实际问题。</h2><p class="faq-aside">边界说清楚，<br>协作才能走得更远。</p><a class="text-link" href="https://github.com/ice-a/fde-tools-relay-mcp-agent/issues" target="_blank" rel="noopener noreferrer">反馈问题 ↗</a></div><div class="faq-list">
       <details open><summary>安装到 .agents，所有工具都能自动识别吗？</summary><p>不保证。共享包放在 <code>~/.agents/skills/relay-mcp</code>；安装器为已支持的工具配置 MCP，并按需要增加轻量 Skill 入口。其他工具使用通用配置，按宿主要求导入或明确读取共享 <code>SKILL.md</code>。</p></details>

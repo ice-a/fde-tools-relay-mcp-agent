@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from handoff_mcp.paths import default_state_dir
+from handoff_mcp.contracts import SERVER_VERSION
 from scripts import setup
 
 
@@ -36,6 +37,88 @@ class InstallationTests(unittest.TestCase):
 
     def write_config(self, value):
         self.config.write_text(json.dumps(value), encoding="utf-8")
+
+    def make_source(self, directory, version=SERVER_VERSION):
+        for name, data in setup.source_files(setup.ROOT).items():
+            if name == "handoff_mcp/contracts.py":
+                data = data.replace(f'SERVER_VERSION = "{SERVER_VERSION}"'.encode(), f'SERVER_VERSION = "{version}"'.encode())
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return directory
+
+    def test_upgrade_old_install_keeps_registrations_state_and_unmanaged_files(self):
+        old = self.make_source(self.home / "previous", "1.2.0")
+        state = self.home / "自定 状态"
+        custom = self.home / "自定 客户端.json"
+        self.cli("install", "--source", str(old), "--client", "generic", "--config", str(custom), "--state-dir", str(state))
+        self.cli("install", "--source", str(old), "--client", "claude")
+        registry = self.home / ".agents/relay-mcp/install.json"
+        kept = [custom, self.config, registry, self.home / ".claude/skills/relay-mcp/SKILL.md"]
+        for path in (state / "notes.txt", self.skill / "personal.md"):
+            path.write_text("keep me", encoding="utf-8")
+            kept.append(path)
+        snapshot = {path: path.read_bytes() for path in kept}
+        args = ("--source", str(setup.ROOT))
+        result = self.cli("update", "--check", *args)
+        self.assertEqual((result["status"], result["installed_version"]), ("available", "1.2.0"))
+        result = self.cli("update", *args)
+        self.assertEqual((result["status"], result["installed_version"]), ("updated", SERVER_VERSION))
+        self.assertTrue(result["restart_required"])
+        self.assertTrue(result["probes"][0]["list_sessions"])
+        self.assertEqual(result["clients"], ["claude", "generic"])
+        self.assertEqual(result["state_dir"], str(state))
+        self.assertEqual(snapshot, {path: path.read_bytes() for path in kept})
+        self.assertFalse((state / ".dashboard").exists())
+        repeat = self.cli("update", *args)
+        self.assertEqual((repeat["status"], repeat["changed_files"], repeat["restart_required"]), ("current", 0, False))
+
+    def test_upgrade_rejects_installed_source_and_conflicts(self):
+        self.cli("install", "--client", "generic")
+        error = self.cli("update", "--source", str(self.skill), expected=1)
+        self.assertIn("已安装的副本", error)
+        entry = self.skill / "server_entry.py"
+        entry.write_text("# user code", encoding="utf-8")
+        self.assertIn("本地改动", self.cli("update", "--source", str(setup.ROOT), expected=1))
+        self.assertEqual(entry.read_text(), "# user code")
+
+    def test_failed_installed_probe_rolls_back_files_and_manifest(self):
+        old = self.make_source(self.home / "previous", "1.2.0")
+        self.cli("install", "--source", str(old), "--client", "generic")
+        marker = self.skill / ".relay-install.json"
+        original = marker.read_bytes()
+        with patch.object(setup, "probe", side_effect=[{"version":SERVER_VERSION}, ValueError("probe failed")]):
+            self.assertIn("probe failed", self.cli("update", "--source", str(setup.ROOT), expected=1))
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertEqual(self.cli("doctor", "--client", "generic")["clients"][0]["probe"]["version"], "1.2.0")
+
+    @unittest.skipUnless(shutil.which("git"), "Git is needed to exercise the official update transport")
+    def test_installed_mcp_updates_from_fixed_git_source(self):
+        old = self.make_source(self.home / "old", "1.2.0")
+        self.cli("install", "--source", str(old), "--client", "generic")
+        upstream = self.make_source(self.home / "upstream")
+        for args in (["init", "-b", "main"], ["add", "."],
+                     ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture"]):
+            subprocess.run(["git", *args], cwd=upstream, check=True, capture_output=True)
+        # Redirect the exact official URL to a local Git fixture for an offline end-to-end test.
+        environment = {**os.environ, "RELAY_DASHBOARD":"off", "HANDOFF_STATE_DIR":str(self.state), "PYTHONUTF8":"1",
+                       "GIT_CONFIG_COUNT":"1", "GIT_CONFIG_KEY_0":f"url.{upstream.as_uri()}.insteadOf",
+                       "GIT_CONFIG_VALUE_0":setup.REPOSITORY}
+        def rpc(arguments):
+            message = {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update_relay","arguments":arguments}}
+            proc = subprocess.run([sys.executable, str(self.skill / "server_entry.py")], cwd=self.home, env=environment,
+                                  input=json.dumps(message) + "\n", capture_output=True, encoding="utf-8", timeout=25)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return json.loads(proc.stdout)["result"]
+        self.assertTrue(rpc({"mode":"apply", "source":"untrusted"})["isError"])
+        check = rpc({})
+        self.assertFalse(check["isError"], check)
+        self.assertEqual(check["structuredContent"]["installed_version"], "1.2.0")
+        applied = rpc({"mode":"apply"})
+        self.assertFalse(applied["isError"], applied)
+        self.assertEqual(applied["structuredContent"]["installed_version"], SERVER_VERSION)
+        self.assertEqual(len(applied["structuredContent"]["revision"]), 40)
+        self.assertEqual(rpc({})["structuredContent"]["status"], "current")
 
     def test_install_is_shared_and_idempotent_preserves_other_settings(self):
         self.write_config({"mcpServers": {"other": {"command": "unrelated"}}, "theme": "dark"})
@@ -133,7 +216,8 @@ class InstallationTests(unittest.TestCase):
         self.assertTrue(check["stdio_initialize"])
         self.assertTrue(check["list_sessions"])
         self.assertFalse(check["host_connection_verified"])
-        self.assertEqual(check["tools_count"], 11)
+        self.assertEqual(check["tools_count"], 12)
+        self.assertFalse((Path(result["state_dir"]) / ".dashboard").exists())
 
     def test_installed_installer_runs_without_source_cwd(self):
         self.cli("install", "--client", "generic")

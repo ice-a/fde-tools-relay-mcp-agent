@@ -27,9 +27,18 @@ shared skill. Generic mode only exports JSON; unknown hosts require their own
 configuration import. Preserve unrelated configuration, report same-name
 conflicts, and do not silently add --replace.
 
-The optional local dashboard is http://127.0.0.1:8765 and must use the same state
-directory as workers. This public static documentation site does not read local
-sessions. It is not an MCP HTTP endpoint or a hosted dashboard.
+The first successful MCP tool call starts a loopback dashboard and opens it once
+on a desktop. Call list_sessions and show dashboard_url. Clients sharing a state
+directory reuse the same instance. Port 8765 is preferred, with a free port as
+fallback. RELAY_DASHBOARD=server serves without opening a browser. off disables
+automatic startup. Installation, doctor and tool discovery run silently.
+
+For software updates use update_relay with mode=check, or mode=apply when the
+user asks to upgrade. It uses the official GitHub main and preserves registration
+and sessions. Report the versions, probe result and restart_required. To update
+a 1.2.0 shared installation, fetch the new official source and run
+python scripts/setup.py update --source . from that checkout. For task progress
+use update_step_progress with the worker's current claim instead.
 
 For one-client collaboration, read the single-client workflow and use the host's
 actual native subagent tool. Assign unique agent IDs and separate output files.
