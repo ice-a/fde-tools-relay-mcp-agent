@@ -4,6 +4,8 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 
 ## 步骤边界
 
+多客户端并行能力见 [collaboration-api.md](collaboration-api.md)。`start_session.execution_mode` 默认 `sequential`；设 `parallel` 后不自动启动首步，所有 worker 改用 `claim_next_step`。可选步骤字段 `role` / `owner` / `model` 指定执行边界；`input.constraints.write_paths` 声明绝对写入范围。已认领任务后续写操作须带 `agent_id` 和本次 `claim_token`。
+
 `start_session.steps` 每项必须满足：
 
 | 字段 | 要求 |
@@ -20,7 +22,7 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 
 步骤是最小可验证工作单元；跨步骤数据只能通过 `depends_on` + artifact 引用；任何工具都只接收或返回当前步骤的 `input`，不携带完整对话历史。
 
-## 七个工具
+## 十一个工具
 
 | 工具 | 作用 | 关键入参 | 返回 |
 |---|---|---|---|
@@ -32,6 +34,9 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 | `get_step` | 读取单步信封 | `session_id`, `step_id` | 单步信封 |
 | `session_status` | 会话摘要（无内容） | `session_id` | `state`, `terminal_reason`, `policy`, `progress` |
 | `abort_session` | 显式终止 | `session_id`, `reason?` | `state`, `terminal_reason` |
+| `claim_next_step` | 原子领取依赖满足且边界匹配的并行步骤 | `session_id`, `agent_id`, `role?`, `model?`, `lease_seconds?` | `step`, `progress`, `session_id` |
+| `update_step_progress` | 续租，更新当前动作、模型与累计用量 | `session_id`, `step_id`, `agent_id`, `claim_token`, `progress_percent?`, `message?`, `model?`, token / cost 字段 | 单步信封 |
+| `list_sessions` | 读取本机任务板状态 | 无 | `sessions`, `unreadable_sessions`, `generated_at` |
 
 ## 单步回传信封（唯一出队结构）
 
@@ -47,11 +52,14 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
   next_action,               // continue|retry_delegate|stop
   terminal_reason,           // 未终止为 null
   elapsed_ms,
-  progress: [{ step_id, index, status }]   // 仅状态，无内容
+  role, owner, model, claim_token, lease_expires_at,
+  progress_percent, progress_message, updated_at, usage,
+  progress: [{ step_id, index, status, role, owner, model,
+              progress_percent, progress_message, updated_at, usage }]
 }
 ```
 
-隔离保证：`input` 与 `output` 只属于 `step_id` 指向的步骤；`refusal.evidence` 是截断片段；`progress` 只含 id / 索引 / 状态；小模型系统提示、推理过程、其他步骤 payload 永不进入信封。
+隔离保证：`input` 与 `output` 只属于 `step_id` 指向的步骤；`refusal.evidence` 是截断片段；`progress` 含 id / 索引 / 状态及角色、负责人和遥测，不含其他步骤 payload、结果正文和 claim_token。message 由调用方脱敏；小模型系统提示、推理过程不进入信封。
 
 ## 完整交接时序
 

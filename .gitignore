@@ -9,3 +9,6 @@ venv/
 .DS_Store
 *.local.md
 *.local.json
+.relay/
+.relay-install.json
+*.relay-backup-*

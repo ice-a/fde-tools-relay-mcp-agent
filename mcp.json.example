@@ -4,6 +4,8 @@
       "command": "python",
       "args": ["<安装目录>/server_entry.py"],
       "env": {
+        "HANDOFF_STATE_DIR": "<所有客户端共享的绝对状态目录>",
+        "PYTHONUTF8": "1",
         "HANDOFF_BACKUP_MODE": "openai",
         "HANDOFF_BACKUP_BASE_URL": "http://127.0.0.1:11434",
         "HANDOFF_BACKUP_MODEL": "qwen2.5-coder:7b-instruct",

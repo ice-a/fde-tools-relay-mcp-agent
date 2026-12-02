@@ -31,12 +31,14 @@ def build_entry(args: argparse.Namespace) -> dict[str, Any]:
     entry_path = REPO_ROOT / "server_entry.py"
     if not entry_path.exists():
         raise SystemExit(f"找不到 MCP 入口: {entry_path}")
-    command = "python" if shutil_which("python") else sys.executable
+    command = sys.executable
     env = {
         "HANDOFF_BACKUP_MODE": "openai",
         "HANDOFF_BACKUP_BASE_URL": args.base_url,
         "HANDOFF_BACKUP_MODEL": args.model,
         "HANDOFF_BACKUP_API_KEY": "",
+        "HANDOFF_STATE_DIR": str(Path(os.getenv("HANDOFF_STATE_DIR") or Path.home() / ".workbuddy/relay-mcp/sessions").resolve()),
+        "PYTHONUTF8": "1",
     }
     if args.mock:
         env["HANDOFF_BACKUP_MODE"] = "mock"

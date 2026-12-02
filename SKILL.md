@@ -1,41 +1,59 @@
 ---
 name: relay-mcp
-display_name_zh: 主备模型步骤交接
-display_name_en: Model Handoff
-description: "面向 coding 任务的主模型/本地小模型步骤化交接。当主模型对某一步拒绝或无法继续时，把该步最小输入委派给本地无审查小模型，只回传该步输入/输出/状态，支持重复委派直到完成或显式终止。适用于逆向分析、安全研究、需要本地模型接手的编码步骤。触发词：步骤交接、委派小模型、模型拒绝接手、model handoff、本地模型接手这一步。"
-version: v1.1.0
+description: "使用 Relay MCP 协调授权逆向分析或编码任务中的单客户端子代理、多客户端 worker：分配角色与写入边界，按依赖认领步骤，上报进度、实际模型和已知用量，在本地任务板查看结果。适用于多 agent 协作、子代理任务板和跨工具交接。"
+metadata:
+  display_name_zh: "多 Agent 协作任务板"
+  display_name_en: "Relay Agent Workspace"
+  version: "1.2.0"
 ---
 
 # relay-mcp
 
-全局安装一次，所有项目与技能共享同一份 MCP 配置：
+首次安装读取 [INSTALL.md](INSTALL.md)，从已下载仓库运行统一安装器；共享包默认位于 `~/.agents/skills/relay-mcp`，新安装的状态位于 `~/.agents/relay-mcp/state`。根据当前客户端选择一项：
 
 ```
-git clone https://github.com/ice-a/relay-mcp.git ~/.workbuddy/skills/relay-mcp
-python ~/.workbuddy/skills/relay-mcp/scripts/install_mcp.py
-python ~/.workbuddy/skills/relay-mcp/scripts/check_env.py
+python scripts/setup.py install --client codex
+python scripts/setup.py install --client claude
+python scripts/setup.py install --client generic
 ```
 
-新注册的 MCP 需在连接器管理页点“信任”启用。MCP 入口是仓库根目录的 `server_entry.py`，不依赖 cwd。
+只配置用户选定的客户端。共享安装和宿主发现入口是两层结构，不假定所有工具会扫描 `.agents`。安装后运行相同客户端的 `doctor`；新注册的 MCP 可能需在宿主确认/启用或新建会话。所有 worker 和看板使用相同的绝对状态目录。
+
+单客户端使用宿主原生子代理；多客户端由各工具运行 worker。Relay 本身不创建子代理、不启动外部客户端、不自动切换模型厂商。子代理无法访问 MCP 时，由协调者按真实执行信息代认领和代报。详细流程见 [单客户端工作流](references/single-client-workflow.md)。
+
+## 多 agent 协作流程
+
+1. 协调 agent 读取 `AGENTS.md` 和 `references/collaboration-api.md`，按目标拆步骤并指定 `role`、依赖和绝对 `constraints.write_paths`；不要让多个写入任务同时修改同一声明范围。
+2. `start_session(..., execution_mode="parallel")`；单客户端由协调者把真实 session_id 和任务卡传给实际创建的子代理，多客户端交给各工具的 worker。各执行者共用 HANDOFF_STATE_DIR。
+3. Worker 用 `claim_next_step(session_id, agent_id, role, model?)` 领取匹配的 ready 步骤。agent_id 对当前运行实例唯一；实际模型未知则省略，不能猜。
+4. 执行时用 `update_step_progress` 提供本步进度 0–99 和脱敏当前动作；每 5 分钟或里程碑至少续租一次。所有写操作携带本次认领返回的 claim_token 与 agent_id。
+5. token 和费用仅报告已知的本步累计数，费用须指定币种；未知时省略。不要读取其他宿主的私有历史，也不要从订阅或模型名推测账单。
+6. 完成后 `report_primary_result(..., status="success", agent_id, claim_token)` 提交证据/产物，服务端置 100 并开放后续依赖。未完成不得报告 success。
+7. `step=null` 仅表示当前无 ready 任务，用 `session_status` 判断是否完成。失去租约后停止执行，重新认领后才能继续；旧 token 不再有效。
+8. 协调 agent 通过 `list_sessions` 或任务板审阅摘要，并在需要时 `get_step` 检查单步产物；最终结论由协调 agent 负责。
 
 ## 何时使用
 
-- coding 任务可拆成多个独立步骤，且其中某些步骤主模型可能拒绝执行（逆向、漏洞分析、敏感数据处理）。
+- 逆向/编码任务可拆成多个有边界、可验证的工作单元，需要在不同工具间协作。
 - 用户明确要求“这一步交给本地模型”“主模型不做的步骤用小模型接手”。
 - 需要可审计的拒绝/委派记录与明确终止条件。
 
-不适用：单步即可完成的简单改动；无需模型能力切换的任务。
+不适用：单步即可完成的简单改动；未经用户授权的目标或超出宿主权限的操作。
 
 ## 任务路由
 
 | 任务 | 读取 |
 |---|---|
+| 安装、升级、解除注册、GitHub 分发 | `INSTALL.md` |
+| 单客户端创建原生子代理、主 Agent 代报 | `references/single-client-workflow.md` |
+| 多 agent 认领、租约、进度、模型、用量、任务板 | `references/collaboration-api.md` |
+| 逆向分析角色与证据交接 | `references/multi-agent-workflow.md` |
 | 步骤边界、工具参数、回传信封、交接时序 | `references/interface-contract.md` |
 | 拒绝判定规则（显式 / 结构化 / 文本 / schema） | `references/refusal-detection.md` |
 | 循环、终止原因、策略字段 | `references/lifecycle-and-termination.md` |
 | 安装、全局 MCP 配置、隐私边界、调试 | `references/local-mcp-environment.md` |
 
-## 执行流程（必须按顺序）
+## 兼容的串行交接流程（仅 sequential 会话）
 
 1. **拆步骤**：每个 step 只含一个原子目标，`depends_on` 只能引用前序步骤 id。
 2. `start_session(task, steps, policy?)`，取回 `next_step`。

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>Relay / Agent 工作台</title>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Relay 首页"><span class="brand-mark">r/</span> relay<span class="brand-tag">LOCAL WORKSPACE</span></a>
+    <div class="connection"><span id="connection-dot" class="dot"></span><span id="connection">正在连接</span><button id="refresh" class="icon-button" aria-label="刷新任务板">↻</button></div>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="workspace-label">工作空间 <span>01</span></div>
+      <div class="nav-current"><span>◈</span> Agent 工作台</div>
+      <div class="section-label">会话 <span id="session-count">0</span></div>
+      <label for="session" class="sr-only">选择会话</label><select id="session"><option value="">暂无会话</option></select>
+      <div id="sessions" class="session-list"></div>
+      <div class="sidebar-bottom"><span class="dot"></span> 本机只读视图<p>MCP stdio · 共享状态目录<br>每 2 秒同步一次</p><button id="guide-toggle">查看接入方式 ↗</button></div>
+    </aside>
+    <main>
+      <div class="breadcrumb">WORKSPACE <span>/</span> AGENT OPERATIONS</div>
+      <div class="heading"><div><h1>Agent 工作台<span class="live-tag">LIVE</span></h1><p id="subtitle">观察每个 agent 的任务、进度与实际用量。</p></div><span class="readonly">◉ 只读观测</span></div>
+      <div id="alert" class="alert" hidden role="status"></div>
+      <section class="metrics" aria-label="会话统计">
+        <div><span class="metric-label">任务完成</span><strong id="m-complete">—</strong><small id="m-progress">等待任务</small></div>
+        <div><span class="metric-label">工作中的 Agent</span><strong id="m-active">—</strong><small id="m-active-note">按当前认领计算</small></div>
+        <div><span class="metric-label">已知 Token</span><strong id="m-tokens">—</strong><small id="m-token-note">未上报的用量不计入</small></div>
+        <div><span class="metric-label">已知费用</span><strong id="m-cost">—</strong><small id="m-cost-note">不按模型名称推算价格</small></div>
+      </section>
+      <section id="guide" class="guide" hidden>
+        <div><h2>把其他工具接入同一个任务板</h2><button id="guide-close" aria-label="关闭接入说明">×</button></div>
+        <p>先生成客户端配置，再把同一个 session_id 交给各工具。各 agent 认领任务并上报进度；本服务不自动启动外部客户端。</p>
+        <pre>python scripts/client_config.py --client codex
+python scripts/client_config.py --client claude
+python server_entry.py --dashboard</pre>
+        <p>创建并行会话 → claim_next_step → update_step_progress → report_primary_result。租约默认 15 分钟，请每 5 分钟或每个里程碑至少心跳一次。</p>
+      </section>
+      <div class="board-heading"><div><h2 id="task-title">执行队列</h2><span id="mode" class="mode">—</span></div><span id="updated">尚未同步</span></div>
+      <div class="toolbar"><div class="filters" role="group" aria-label="筛选步骤"><button class="selected" data-filter="all">全部 <span id="count-all">0</span></button><button data-filter="active">工作中</button><button data-filter="pending">待处理</button><button data-filter="completed">已完成</button></div><label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索任务、Agent、模型" aria-label="搜索任务、Agent、模型"></label></div>
+      <div class="board-grid"><section id="steps" class="steps" aria-label="Agent 任务队列"></section><aside class="activity-panel"><div class="panel-heading"><h2>当前动态</h2><span class="dot"></span></div><p class="panel-note">来自各 agent 最近一次状态上报</p><div id="activity"></div><div class="legend"><span>i</span><p>进度由 agent 自报；完成状态以提交成功结果为准。Token 与费用可能只有部分数据。</p></div></aside></div>
+      <footer><span>RELAY / AGENT OBSERVABILITY</span><span id="footer-note">无任务输入或结果正文通过此界面展示</span></footer>
+    </main>
+  </div>
+</body>
+</html>

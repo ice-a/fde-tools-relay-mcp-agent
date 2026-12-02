@@ -39,6 +39,7 @@ class BackupResult:
     elapsed_ms: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    usage_reported: bool = False
     error: str | None = None
     refusal: Decision | None = field(default=None)
 
@@ -152,6 +153,8 @@ class OpenAICompatibleAdapter(BackupAdapter):
             elapsed_ms=elapsed,
             prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0),
+            usage_reported=all(type(usage.get(key)) is int and usage[key] >= 0
+                               for key in ("prompt_tokens", "completion_tokens")),
         )
         decision = classify(
             {
@@ -250,6 +253,7 @@ class MockAdapter(BackupAdapter):
             elapsed_ms=int((time.monotonic() - started) * 1000),
             prompt_tokens=64,
             completion_tokens=32,
+            usage_reported=True,
         )
 
 

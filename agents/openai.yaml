@@ -1,7 +1,7 @@
 interface:
   display_name: "relay-mcp"
-  short_description: "Hand off refused coding steps to a local backup model, step by step"
-  default_prompt: "Use $relay-mcp for step-wise coding tasks where the primary model refuses a step OR the user explicitly asks a step to be handled by the local model. Split the task into atomic steps whose depends_on references only prior step ids; report each step result through report_primary_result with an explicit status; when the user requests local-model execution proactively, call delegate_step with a reason instead of a primary attempt; when the server returns status=delegated (from either path), call review_handoff with accept or retry (retry re-delegates the SAME step with feedback and never advances to the next step); treat terminal_reason as the sole stop authority and never keep delegating after next_action=stop; only the current step input may enter a delegated payload. Out of scope: single-step trivial edits and tasks without model capability switching."
+  short_description: "Coordinate agents across MCP clients with live progress and usage"
+  default_prompt: "Use $relay-mcp to coordinate native subagents or workers across MCP clients, assign clear boundaries, and track verified progress and known usage."
 
 policy:
   allow_implicit_invocation: true

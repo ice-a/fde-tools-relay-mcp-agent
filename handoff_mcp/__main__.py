@@ -18,7 +18,9 @@ def parse_args() -> argparse.Namespace:
         prog="handoff-mcp",
         description="主模型拒绝步骤时委派给本地备选小模型的 MCP server（stdio）",
     )
-    parser.add_argument("--state-dir", help="会话状态目录，缺省 ~/.workbuddy/relay-mcp/sessions")
+    parser.add_argument("--state-dir", help="共享状态目录；新安装默认 ~/.agents/relay-mcp/state，兼容已有旧目录")
+    parser.add_argument("--dashboard", action="store_true", help="启动只读本地协作界面（单独运行，不占用 MCP stdio）")
+    parser.add_argument("--port", type=int, default=8765, help="本地界面端口，默认 8765")
     parser.add_argument(
         "--backup-mode",
         choices=["env", "mock", "openai"],
@@ -60,6 +62,11 @@ def main() -> None:
     adapter = build_adapter(args)
     state_dir = Path(args.state_dir) if args.state_dir else None
     engine = HandoffEngine(adapter, state_dir=state_dir)
+    if args.dashboard:
+        from .dashboard import serve_dashboard
+
+        serve_dashboard(engine, args.port)
+        return
     MCPServer(engine).serve()
 
 

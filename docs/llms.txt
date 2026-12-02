@@ -1,0 +1,41 @@
+# Relay MCP
+
+Repository: https://github.com/ice-a/fde-tools-relay-mcp-agent
+Website: https://ice-a.github.io/fde-tools-relay-mcp-agent/
+Installation: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/INSTALL.md
+Skill: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/SKILL.md
+Agent boundaries: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/AGENTS.md
+Single-client workflow: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/references/single-client-workflow.md
+Collaboration API: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/references/collaboration-api.md
+
+Relay is a local Python 3.10+ stdio MCP service and read-only dashboard for
+coordinating authorized coding and reverse-engineering tasks. It has no third-party
+runtime dependencies. Hosts create native subagents; Relay records shared tasks,
+roles, dependencies, claims, leases, progress, model labels and known usage.
+
+To install when the user authorizes installation:
+1. Download the repository and read INSTALL.md before executing the installer.
+2. Select only the user's current client: codex, claude, cursor, workbuddy, or generic.
+3. Run python scripts/setup.py install --client <selected-client>.
+4. Run python scripts/setup.py doctor --client <selected-client>.
+5. Verify connection in the actual host; a successful isolated stdio probe does not
+   establish host connection or authorization. Restart the session if required.
+
+The shared package defaults to ~/.agents/skills/relay-mcp and new installations
+use ~/.agents/relay-mcp/state. Client-specific discovery entries point to the
+shared skill. Generic mode only exports JSON; unknown hosts require their own
+configuration import. Preserve unrelated configuration, report same-name
+conflicts, and do not silently add --replace.
+
+The optional local dashboard is http://127.0.0.1:8765 and must use the same state
+directory as workers. This public static documentation site does not read local
+sessions. It is not an MCP HTTP endpoint or a hosted dashboard.
+
+For one-client collaboration, read the single-client workflow and use the host's
+actual native subagent tool. Assign unique agent IDs and separate output files.
+Workers claim ready steps, include the current claim_token on writes, report real
+milestones and renew leases, then submit success only with verified evidence.
+If native workers cannot access MCP, the coordinator may report actual execution
+information on their behalf. Unknown token usage and costs must remain unknown.
+There is no automatic cross-provider model routing or distributed multi-machine
+scheduler. Declared write paths are scheduling boundaries, not an OS sandbox.

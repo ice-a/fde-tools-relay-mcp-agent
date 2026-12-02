@@ -1,4 +1,4 @@
-"""MCP stdio server：实现生命周期协商与 7 个交接工具。
+"""MCP stdio server：实现生命周期协商与 11 个协作/交接工具。
 
 遵循 MCP 2025-06-18：tools/list 暴露 name/description/inputSchema/outputSchema；
 tools/call 返回 content 文本块 + structuredContent；协议错误用 JSON-RPC error，
@@ -45,6 +45,9 @@ class MCPServer:
             "get_step": self._get_step,
             "session_status": self._session_status,
             "abort_session": self._abort_session,
+            "claim_next_step": self._claim_next_step,
+            "update_step_progress": lambda args: self.engine.update_step_progress(**args),
+            "list_sessions": lambda args: self.engine.list_sessions(),
         }
         self.initialized = False
         self.negotiated_version = PROTOCOL_VERSION
@@ -74,7 +77,13 @@ class MCPServer:
         session_id = args.get("session_id")
         if session_id is not None and not isinstance(session_id, str):
             raise ValueError("session_id 必须是字符串")
-        return self.engine.start_session(task, steps, policy, session_id)
+        return self.engine.start_session(task, steps, policy, session_id, args.get("execution_mode", "sequential"))
+
+    def _claim_next_step(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._require(args, "session_id", "agent_id")
+        return self.engine.claim_next_step(self._string(args, "session_id"), self._string(args, "agent_id"),
+                                           role=args.get("role", ""), model=args.get("model", ""),
+                                           lease_seconds=args.get("lease_seconds", 900))
 
     def _get_next_step(self, args: dict[str, Any]) -> dict[str, Any]:
         self._require(args, "session_id")
@@ -95,6 +104,8 @@ class MCPServer:
             status=status,
             reason=args.get("reason"),
             error=error,
+            agent_id=args.get("agent_id"),
+            claim_token=args.get("claim_token"),
         )
 
     def _delegate_step(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -108,6 +119,8 @@ class MCPServer:
             self._string(args, "step_id"),
             reason=reason,
             feedback=feedback,
+            agent_id=args.get("agent_id"),
+            claim_token=args.get("claim_token"),
         )
 
     def _review_handoff(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -120,6 +133,8 @@ class MCPServer:
             self._string(args, "step_id"),
             self._string(args, "decision"),
             feedback,
+            agent_id=args.get("agent_id"),
+            claim_token=args.get("claim_token"),
         )
 
     def _get_step(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -184,11 +199,16 @@ class MCPServer:
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {
                         "name": SERVER_NAME,
-                        "title": "主模型 / 本地备选模型步骤交接",
+                        "title": "Relay 多 agent 协作与步骤交接",
                         "version": SERVER_VERSION,
                     },
                     "instructions": (
-                        "按原子步骤调用本组件：start_session 注册步骤 → 主模型执行本步 → "
+                        "多 agent 协作：start_session(execution_mode=parallel) 注册有依赖和角色边界的任务；"
+                        "各客户端用 claim_next_step(agent_id, role, model) 认领 ready 步骤；"
+                        "update_step_progress 每个里程碑更新进度/实际模型，且每 5 分钟至少心跳一次续租；"
+                        "用量只上报已知累计数，费用须给币种，不可推测。任务完成用 report_primary_result"
+                        "(agent_id, status=success) 提交；list_sessions 查看共享任务板。服务不自动启动客户端 agent。"
+                        "串行兼容：start_session 注册步骤 → 主模型执行本步 → "
                         "report_primary_result 提交结果；若被判定为拒绝，server 自动委派本地小模型并"
                         "返回仅含本步 input/output/status 的信封 → 主模型用 review_handoff "
                         "accept 或 retry。终止以 envelope.terminal_reason 为准。"
@@ -252,6 +272,10 @@ class MCPServer:
     # ---------- stdio 循环 ----------
 
     def serve(self, stream: Any = None, out: Any = None) -> None:
+        # MCP stdio is UTF-8, including on Windows with a legacy system code page.
+        for handle in (sys.stdin if stream is None else None, sys.stdout if out is None else None):
+            if hasattr(handle, "reconfigure"):
+                handle.reconfigure(encoding="utf-8")
         reader = stream if stream is not None else sys.stdin
         writer = out if out is not None else sys.stdout
         _log("stdio server 已启动，等待 JSON-RPC 消息")

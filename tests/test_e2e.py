@@ -374,6 +374,7 @@ class MCPProtocolTests(unittest.TestCase):
                     "start_session", "get_next_step", "report_primary_result",
                     "delegate_step", "review_handoff", "get_step", "session_status",
                     "abort_session",
+                    "claim_next_step", "update_step_progress", "list_sessions",
                 },
             )
             for tool in listed["result"]["tools"]:

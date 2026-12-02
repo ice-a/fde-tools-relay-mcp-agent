@@ -9,8 +9,9 @@
 from __future__ import annotations
 
 import json
+import math
+import os
 import re
-import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -25,6 +26,7 @@ from .contracts import (
     validate_steps,
 )
 from .refusal import VERDICT_COMPLETED, classify
+from .locking import StateLock
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -74,10 +76,12 @@ class HandoffEngine:
     def __init__(self, adapter: BackupAdapter, state_dir: Path | str | None = None) -> None:
         self.adapter = adapter
         if state_dir is None:
-            state_dir = Path.home() / ".workbuddy" / "relay-mcp" / "sessions"
+            from .paths import default_state_dir
+
+            state_dir = default_state_dir()
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
+        self._lock = StateLock(self.state_dir)
 
     # ---------- 持久化 ----------
 
@@ -126,6 +130,15 @@ class HandoffEngine:
             "step_id": step["id"],
             "index": step["index"],
             "status": step["status"],
+            "role": step.get("role"),
+            "owner": step.get("owner"),
+            "model": step.get("model"),
+            "progress_percent": 100 if step["status"] == "completed" else step.get("progress_percent", 0),
+            "progress_message": step.get("progress_message"),
+            "updated_at": step.get("updated_at"),
+            "usage": step.get("usage", {}),
+            "lease_expires_at": step.get("lease_expires_at"),
+            "claim_token": step.get("claim_token"),
             "actor": step["actor"],
             "attempt": step["attempt"],
             "max_attempts": policy["max_attempts"],
@@ -147,6 +160,9 @@ class HandoffEngine:
                     return step
         for step in session["steps"]:
             if step["status"] == "pending":
+                completed = {s["id"] for s in session["steps"] if s["status"] == "completed"}
+                if not set(step["input"].get("depends_on", [])).issubset(completed):
+                    continue
                 step["status"] = "awaiting_primary"
                 step["next_action"] = "continue"
                 return step
@@ -195,6 +211,9 @@ class HandoffEngine:
         if feedback:
             step["input"]["feedback"] = feedback
         scoped = scoped_input(step)
+        step["progress_message"] = "备选模型调用中；等待返回后审阅"
+        step["updated_at"] = _now()
+        self._save(session)
         try:
             result = self.adapter.run(
                 scoped,
@@ -210,6 +229,19 @@ class HandoffEngine:
 
         step["elapsed_ms"] = result.elapsed_ms
         session["tokens_used"] += result.token_count
+        backup_usage = step.setdefault("backup_usage", {})
+        backup_usage["model"] = result.model
+        backup_usage["source"] = "mock" if result.model == "mock-backup" else "model_api"
+        backup_usage["elapsed_ms"] = backup_usage.get("elapsed_ms", 0) + result.elapsed_ms
+        backup_usage["calls"] = backup_usage.get("calls", 0) + 1
+        if result.usage_reported:
+            for key, value in (("input_tokens", result.prompt_tokens), ("output_tokens", result.completion_tokens)):
+                backup_usage[key] = backup_usage.get(key, 0) + value
+            backup_usage["reported_calls"] = backup_usage.get("reported_calls", 0) + 1
+        step["progress_message"] = "备选结果待审阅" if result.ok else "备选模型未完成"
+        step["updated_at"] = _now()
+        if step.get("lease_seconds"):
+            step["lease_expires_at"] = time.time() + step["lease_seconds"]
 
         if result.ok:
             session["backup_failures"] = 0
@@ -267,11 +299,16 @@ class HandoffEngine:
         steps: list[dict[str, Any]],
         policy: dict[str, Any] | None = None,
         session_id: str | None = None,
+        execution_mode: str = "sequential",
     ) -> dict[str, Any]:
         if not isinstance(task, str) or not task.strip():
             raise HandoffError("task 必须是非空字符串")
         normalized_steps = validate_steps(steps)
         normalized_policy = normalize_policy(policy)
+        if execution_mode not in ("sequential", "parallel"):
+            raise HandoffError("execution_mode 只能为 sequential 或 parallel")
+        if execution_mode == "parallel" and "max_wall_time_ms" not in (policy or {}):
+            normalized_policy["max_wall_time_ms"] = 4 * 60 * 60 * 1000
         session_id = session_id or uuid.uuid4().hex[:12]
         if self._path(session_id).exists():
             raise HandoffError(f"会话 id 已存在: {session_id}")
@@ -279,6 +316,7 @@ class HandoffEngine:
         session: dict[str, Any] = {
             "session_id": session_id,
             "task": task,
+            "execution_mode": execution_mode,
             "policy": normalized_policy,
             "state": "running",
             "terminal_reason": None,
@@ -302,10 +340,17 @@ class HandoffEngine:
                     "next_action": "continue",
                     "elapsed_ms": None,
                     "attempts": [],
+                    "progress_percent": 0,
+                    "progress_message": None,
+                    "updated_at": _now(),
+                    "usage": {},
+                    "assigned_owner": step.get("owner"),
                 }
             )
         with self._lock:
-            first = self._next_actionable_step(session)
+            if self._path(session_id).exists():
+                raise HandoffError(f"会话 id 已存在: {session_id}")
+            first = self._next_actionable_step(session) if execution_mode == "sequential" else None
             self._save(session)
             return {
                 "session_id": session_id,
@@ -317,7 +362,7 @@ class HandoffEngine:
     def get_next_step(self, session_id: str) -> dict[str, Any]:
         with self._lock:
             session = self._load(session_id)
-            step = self._next_actionable_step(session) if session["state"] == "running" else None
+            step = self._next_actionable_step(session) if session["state"] == "running" and session.get("execution_mode") != "parallel" else None
             if step is not None:
                 self._save(session)
             return {
@@ -335,11 +380,14 @@ class HandoffEngine:
         status: str | None = None,
         reason: str | None = None,
         error: dict[str, Any] | None = None,
+        agent_id: str | None = None,
+        claim_token: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             session = self._load(session_id)
             self._require_active(session)
             step = self._find_step(session, step_id)
+            self._check_owner(step, agent_id, claim_token)
             if step["status"] != "awaiting_primary":
                 raise InvalidStepStateError(
                     f"步骤 {step_id} 当前状态为 {step['status']}，只能对 awaiting_primary 步骤提交结果"
@@ -368,6 +416,8 @@ class HandoffEngine:
             step["refusal"] = decision.as_dict() if not decision.verdict == VERDICT_COMPLETED else None
 
             if decision.verdict == VERDICT_COMPLETED:
+                step["progress_percent"] = 100
+                step["updated_at"] = _now()
                 step["status"] = "completed"
                 step["actor"] = "primary"
                 step["output"] = _normalize_output(
@@ -389,13 +439,21 @@ class HandoffEngine:
         *,
         reason: str = "",
         feedback: str = "",
+        agent_id: str | None = None,
+        claim_token: str | None = None,
     ) -> dict[str, Any]:
         """主动委派：跳过主模型尝试与拒绝判定，直接把当前步骤交给小模型。"""
         with self._lock:
             session = self._load(session_id)
             self._require_active(session)
             step = self._find_step(session, step_id)
+            self._check_owner(step, agent_id, claim_token)
             if step["status"] == "pending":
+                if session.get("execution_mode") == "parallel":
+                    raise InvalidStepStateError("parallel 会话必须先 claim_next_step")
+                done = {s["id"] for s in session["steps"] if s["status"] == "completed"}
+                if not set(step["input"].get("depends_on", [])).issubset(done):
+                    raise InvalidStepStateError("前序步骤尚未完成")
                 step["status"] = "awaiting_primary"
                 step["next_action"] = "continue"
             elif step["status"] != "awaiting_primary":
@@ -426,6 +484,8 @@ class HandoffEngine:
         step_id: str,
         decision: str,
         feedback: str = "",
+        agent_id: str | None = None,
+        claim_token: str | None = None,
     ) -> dict[str, Any]:
         if decision not in ("accept", "retry"):
             raise HandoffError("decision 只能是 accept 或 retry")
@@ -433,6 +493,7 @@ class HandoffEngine:
             session = self._load(session_id)
             self._require_active(session)
             step = self._find_step(session, step_id)
+            self._check_owner(step, agent_id, claim_token)
             if step["status"] != "delegated":
                 raise InvalidStepStateError(
                     f"步骤 {step_id} 当前状态为 {step['status']}，只有 delegated 步骤可审阅"
@@ -441,6 +502,8 @@ class HandoffEngine:
                 {"n": step["attempt"], "actor": "primary_review", "decision": decision, "at": _now()}
             )
             if decision == "accept":
+                step["progress_percent"] = 100
+                step["updated_at"] = _now()
                 step["status"] = "completed"
                 step["next_action"] = "continue"
                 self._maybe_complete_session(session)
@@ -455,6 +518,151 @@ class HandoffEngine:
             session = self._load(session_id)
             return self._envelope(session, self._find_step(session, step_id))
 
+    @staticmethod
+    def _check_owner(step: dict[str, Any], agent_id: str | None, claim_token: str | None = None) -> None:
+        if step.get("owner") and step["owner"] != agent_id:
+            raise InvalidStepStateError("agent_id 必须与步骤 owner 一致")
+        if step.get("claim_token") and step["claim_token"] != claim_token:
+            raise InvalidStepStateError("claim_token 已失效，请使用最新认领返回的 token")
+        if step["status"] == "awaiting_primary" and step.get("lease_expires_at") and time.time() >= step["lease_expires_at"]:
+            raise InvalidStepStateError("任务租约已到期，请先重新认领")
+
+    @staticmethod
+    def _paths_conflict(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        def paths(step):
+            return [os.path.normcase(os.path.abspath(p)).replace("\\", "/").rstrip("/")
+                    for p in step["input"].get("constraints", {}).get("write_paths", [])]
+        return any(x == y or x.startswith(y + "/") or y.startswith(x + "/")
+                   for x in paths(a) for y in paths(b))
+
+    def claim_next_step(self, session_id: str, agent_id: str, *, role: str = "",
+                        model: str = "", lease_seconds: int = 900) -> dict[str, Any]:
+        """Claim with process-safe serialization and a renewable lease."""
+        if not isinstance(agent_id, str) or not agent_id.strip() or len(agent_id) > 120:
+            raise HandoffError("agent_id 必须为 1–120 字符")
+        if type(lease_seconds) is not int or not 30 <= lease_seconds <= 3600:
+            raise HandoffError("lease_seconds 必须为 30–3600 的整数")
+        if not isinstance(role, str) or not isinstance(model, str) or len(role) > 120 or len(model) > 120:
+            raise HandoffError("role / model 必须是不超过 120 字符的字符串")
+        with self._lock:
+            session = self._load(session_id)
+            self._require_active(session)
+            if session.get("execution_mode") != "parallel":
+                raise HandoffError("请在 execution_mode=parallel 的会话中认领任务")
+            selected = None
+            changed = False
+            if not self._check_budget(session):
+                now = time.time()
+                # Expiry releases work ownership, not the identity of an assigned role.
+                for item in session["steps"]:
+                    if (item.get("lease_expires_at") or now + 1) <= now and item["status"] == "awaiting_primary":
+                        item.update(status="pending", owner=item.get("assigned_owner"), lease_expires_at=None)
+                        item["updated_at"] = _now()
+                        changed = True
+                done = {s["id"] for s in session["steps"] if s["status"] == "completed"}
+                active = [s for s in session["steps"] if s["status"] in ("awaiting_primary", "delegated")]
+                for item in session["steps"]:
+                    if item["status"] != "pending" or (item.get("owner") and item["owner"] != agent_id):
+                        continue
+                    if item.get("role") and item["role"] != role:
+                        continue
+                    if not set(item["input"].get("depends_on", [])).issubset(done):
+                        continue
+                    if any(self._paths_conflict(item, other) for other in active):
+                        continue
+                    item.update(owner=agent_id, role=role or item.get("role"),
+                                model=model or item.get("model"), status="awaiting_primary",
+                                claim_token=uuid.uuid4().hex,
+                                lease_expires_at=now + lease_seconds, lease_seconds=lease_seconds,
+                                updated_at=_now(), started_at=item.get("started_at") or _now())
+                    selected = item
+                    changed = True
+                    break
+            if changed or session["state"] != "running":
+                self._save(session)
+            return {"session_id": session_id,
+                    "step": self._envelope(session, selected) if selected else None,
+                    "progress": progress_summary(session["steps"])}
+
+    def update_step_progress(self, session_id: str, step_id: str, agent_id: str,
+                             progress_percent: int | None = None, message: str | None = None,
+                             model: str | None = None, input_tokens: int | None = None,
+                             output_tokens: int | None = None, cost: float | None = None,
+                             currency: str | None = None, claim_token: str | None = None) -> dict[str, Any]:
+        for name, value in (("progress_percent", progress_percent), ("input_tokens", input_tokens),
+                            ("output_tokens", output_tokens)):
+            if value is not None and (type(value) is not int or value < 0):
+                raise HandoffError(f"{name} 必须是非负整数")
+        if progress_percent is not None and progress_percent > 99:
+            raise HandoffError("运行中进度只能为 0–99；提交成功结果后为 100")
+        if cost is not None and (type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0):
+            raise HandoffError("cost 必须是非负有限数")
+        for name, value, limit in (("message", message, 500), ("model", model, 120), ("currency", currency, 8)):
+            if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > limit):
+                raise HandoffError(f"{name} 必须为 1–{limit} 字符")
+        if currency is not None and not re.fullmatch(r"[A-Z]{3,8}", currency):
+            raise HandoffError("currency 必须是 3–8 位大写字母币种代码，例如 USD / CNY")
+        with self._lock:
+            session = self._load(session_id)
+            self._require_active(session)
+            step = self._find_step(session, step_id)
+            if not step.get("owner"):
+                raise InvalidStepStateError("请先认领步骤")
+            self._check_owner(step, agent_id, claim_token)
+            if step["status"] not in ("awaiting_primary", "delegated"):
+                raise InvalidStepStateError("此步骤不接受进度更新")
+            usage = dict(step.get("usage", {}))
+            if cost is not None and not (currency or usage.get("currency")):
+                raise HandoffError("上报 cost 时必须指定 currency")
+            if currency and usage.get("currency") and currency != usage["currency"]:
+                raise HandoffError("同一步骤的费用币种不能变更")
+            for key, value in (("input_tokens", input_tokens), ("output_tokens", output_tokens), ("cost", cost)):
+                if value is not None:
+                    if value < usage.get(key, 0):
+                        raise HandoffError(f"{key} 为累计值，不能减少")
+                    if key in ("input_tokens", "output_tokens"):
+                        session["tokens_used"] += value - usage.get(key, 0)
+                    usage[key] = value
+            if currency is not None:
+                usage["currency"] = currency
+            if usage:
+                usage["source"] = "agent_reported"
+            step["usage"] = usage
+            for key, value in (("progress_percent", progress_percent), ("progress_message", message), ("model", model)):
+                if value is not None:
+                    step[key] = value
+            step["updated_at"] = _now()
+            step["lease_expires_at"] = time.time() + step.get("lease_seconds", 900)
+            self._check_budget(session)
+            self._save(session)
+            return self._envelope(session, step)
+
+    def list_sessions(self) -> dict[str, Any]:
+        """Dashboard projection: never return payloads, output or refusal evidence."""
+        sessions = []
+        unreadable = 0
+        for path in self.state_dir.glob("*.json"):
+            try:
+                session = self._load(path.stem)
+                steps = session["steps"]
+                progress = progress_summary(steps)
+                for info, step in zip(progress, steps):
+                    info["goal"] = step["goal"]
+                    info["depends_on"] = step["input"].get("depends_on", [])
+                    info["write_paths"] = step["input"].get("constraints", {}).get("write_paths", [])
+                    info["lease_expires_at"] = step.get("lease_expires_at")
+                    info["backup_usage"] = step.get("backup_usage", {})
+                    info["attempt"] = step.get("attempt", 0)
+                    info["started_at"] = step.get("started_at")
+                sessions.append({"session_id": session["session_id"], "task": session["task"],
+                                 "state": session["state"], "execution_mode": session.get("execution_mode", "sequential"),
+                                 "created_at": session["created_at"], "updated_at": session["updated_at"],
+                                 "terminal_reason": session["terminal_reason"], "steps": progress})
+            except (ValueError, KeyError, TypeError):
+                unreadable += 1
+        return {"sessions": sorted(sessions, key=lambda s: s["updated_at"], reverse=True),
+                "unreadable_sessions": unreadable, "generated_at": _now()}
+
     def session_status(self, session_id: str) -> dict[str, Any]:
         with self._lock:
             session = self._load(session_id)
@@ -463,6 +671,7 @@ class HandoffEngine:
                 "state": session["state"],
                 "terminal_reason": session["terminal_reason"],
                 "policy": session["policy"],
+                "execution_mode": session.get("execution_mode", "sequential"),
                 "progress": progress_summary(session["steps"]),
             }
 

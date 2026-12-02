@@ -1,36 +1,91 @@
 # relay-mcp
 
-面向 coding 任务的**主模型 / 本地备选小模型步骤化交接**组件。以 MCP stdio server 实现（协议 `2025-06-18`），同时按 Skill 包组织：**一次安装到用户级 skills 目录，所有项目与技能共享同一份 MCP 配置**。
+**[项目介绍与交互式安装指南](https://ice-a.github.io/fde-tools-relay-mcp-agent/)** · [GitHub 仓库](https://github.com/ice-a/fde-tools-relay-mcp-agent) · [完整安装文档](INSTALL.md)
 
-主模型负责步骤拆分与最终审阅；server 持有权威状态、判定拒绝、委派本地小模型、裁剪回传、执行循环与终止。主模型看不到小模型的系统提示、推理过程或其他步骤内容。
+面向逆向分析与协同开发的本地多 agent 任务板和 MCP 服务。Codex、Claude Code 及其他 stdio MCP 客户端可通过同一状态目录共享任务：按角色和依赖认领工作、更新进度、记录模型与已知用量。Python 3.10+，无第三方运行依赖。
+
+协调 agent 拆分任务，各工具中的 agent 领取自己的步骤并提交产物；服务端持有权威状态。保留旧版串行步骤交接和 OpenAI-compatible 备选模型能力。服务不自动启动外部客户端或读取它们的私有会话历史。
+
+## 快速开始：安装到 .agents
+
+在已下载的仓库根目录执行。Python 3.10+，无第三方运行依赖：
+
+```powershell
+# 选择当前使用的客户端；也可重复 --client 安装到多个工具
+python scripts/setup.py install --client claude
+python scripts/setup.py doctor --client claude
+
+# Codex（需要已安装 codex CLI）
+python scripts/setup.py install --client codex
+python scripts/setup.py doctor --client codex
+```
+
+共享包默认安装到 `~/.agents/skills/relay-mcp`，状态数据位于 `~/.agents/relay-mcp/state`。安装器使用实际 Python/入口的绝对路径，保留其他客户端配置。Claude、Cursor、WorkBuddy 的 Skill 目录只增加指向共享包的轻量入口。
+
+支持 `--client codex|claude|cursor|workbuddy|generic`。`generic` 生成通用 MCP 配置供其他宿主导入，不自动注册未知工具。完整安装、冲突处理、升级、解除注册及给 Agent 的 GitHub 安装提示见 **[INSTALL.md](INSTALL.md)**。
+
+安装后在宿主中确认 MCP 已连接；必要时重新打开会话。`doctor` 验证实际安装入口的独立 stdio 协议，不等同于宿主连接或真实模型任务已通过。
+
+启动本地只读看板（PowerShell）：
+
+```powershell
+python "$HOME/.agents/skills/relay-mcp/server_entry.py" --dashboard --state-dir "$HOME/.agents/relay-mcp/state" --port 8765
+```
+
+打开 `http://127.0.0.1:8765`。自定义安装时使用安装器输出的 `dashboard_command`。界面显示目标、角色、负责人、已上报模型、进度、最近动作、租约、依赖、写入范围、累计 Token 和分币种费用；未知用量显示“未上报”。
+
+### 一个客户端创建多个子代理
+
+向已接入 Relay 的主 Agent 发送：
+
+```text
+使用 relay-mcp 协调当前任务。读取共享 SKILL.md 和
+references/single-client-workflow.md，创建 parallel 会话。
+通过宿主原生工具并行创建静态分析和动态检查子代理，
+两项完成后再创建独立验证子代理，最后汇总证据。
+每个子代理使用唯一 agent_id、独立报告路径和明确写入边界，
+按实际执行情况上报进度；无法访问 MCP 时由主 Agent 代报。
+模型、Token、费用未知时省略。请实际创建子代理，不模拟角色。
+```
+
+多工具中的 worker 也可加入同一会话。真实子代理由宿主创建，Relay 提供共享队列与看板；没有宿主用量数据时不会推测账单。
+
+源码运行、只生成配置和无付费模型演示仍可使用：
+
+```powershell
+python scripts/client_config.py --client generic
+python scripts/demo_dashboard.py --state-dir .relay/demo --port 8766
+```
+
+演示数据完全合成，与真实会话隔离。完整 API 见 [references/collaboration-api.md](references/collaboration-api.md)，角色边界见 [AGENTS.md](AGENTS.md)。
 
 ## 它解决什么
 
-逆向、安全研究等场景中，Claude / ChatGPT 会在某些步骤上拒绝执行。本组件把任务拆成原子步骤，每步独立记录输入 / 输出 / 状态。主模型拒绝某步时，server 自动把**该步最小输入**发给本地无审查小模型（Ollama / LM Studio / vLLM / llama.cpp 等 OpenAI-compatible 服务），只把该步的输入、输出、状态回给主模型。主模型再次拒绝时对同一步重复委派，直到完成或命中显式终止条件。
+把工作拆成可验证步骤，避免不同工具中的 agent 重复领取或同时写入同一声明范围。多个独立 stdio 进程使用 OS 文件锁协作；认领受依赖、角色、预指定 owner 和写入范围约束，具有可续租租约和防止旧认领提交的 claim_token。边界是协作约定，实际文件访问由宿主工具的权限控制。请在用户授权的目标和环境内使用。
 
-## 安装：一次配置，全局复用
+## 客户端接入与分发
 
-```
-git clone https://github.com/ice-a/relay-mcp.git ~/.workbuddy/skills/relay-mcp
-python ~/.workbuddy/skills/relay-mcp/scripts/install_mcp.py \
-  --base-url http://127.0.0.1:11434 \
-  --model qwen2.5-coder:7b-instruct
-python ~/.workbuddy/skills/relay-mcp/scripts/check_env.py
-```
+| 客户端 | 安装方式 | 共享能力 |
+|---|---|---|
+| Codex | `python scripts/setup.py install --client codex` | `.agents` Skill + 本地 stdio MCP |
+| Claude Code | `python scripts/setup.py install --client claude` | 共享 Skill 的轻量入口 + 用户级 MCP |
+| Cursor | `python scripts/setup.py install --client cursor` | 共享 Skill 的轻量入口 + JSON MCP |
+| WorkBuddy | `python scripts/setup.py install --client workbuddy` | 共享 Skill 的轻量入口 + JSON MCP |
+| 其他工具 | `python scripts/setup.py install --client generic` | 通用 JSON；按宿主要求导入并读取共享 Skill |
 
-Windows 把 `~/.workbuddy/skills/relay-mcp` 换成 `%USERPROFILE%\.workbuddy\skills\relay-mcp`。
+GitHub 分发使用源码和 [INSTALL.md](INSTALL.md)。用户可让具备终端和配置权限的 Agent 下载指定发布标签，执行安装、自检并报告结果。仅阅读 GitHub 页面不等于已安装；是否支持原生子代理由宿主决定。
 
-安装脚本只增改全局 `~/.workbuddy/mcp.json` 中的 `relay-mcp` 条目，保留其他 server 与顶层字段。入口指向仓库根目录的 `server_entry.py` 绝对路径，**不依赖 cwd**，因此任意项目、任意技能都能调用。重复运行幂等；`--remove` 卸载；`--print-only` 只输出片段。
-
-新注册的 MCP 不会自动激活，需在连接器管理页的自定义连接器入口点“信任”启用。
-
-手动配置形态见 `mcp.json.example`。
+旧 `scripts/install_mcp.py` / `scripts/check_env.py` 保留 WorkBuddy 兼容。新统一安装不依赖 WorkBuddy；不会自动搬迁旧会话。旧目录接入和状态选择规则见 [本机环境说明](references/local-mcp-environment.md)。
 
 ## 目录结构
 
 ```
 relay-mcp/
 ├── README.md
+├── INSTALL.md                    GitHub 安装、共享目录、验证和卸载
+├── docs/                         GitHub Pages 项目介绍与交互式使用指南
+├── AGENTS.md                     仓库级多 agent 开发边界
+├── CLAUDE.md                     Claude Code 项目指引
 ├── SKILL.md                      技能入口：触发条件、路由、执行流程
 ├── server_entry.py               全局 MCP 入口（不依赖 cwd）
 ├── mcp.json.example
@@ -39,17 +94,28 @@ relay-mcp/
 │   ├── interface-contract.md     步骤边界、工具、信封、时序
 │   ├── refusal-detection.md      拒绝判定规则
 │   ├── lifecycle-and-termination.md  循环、终止、策略
-│   └── local-mcp-environment.md  安装、全局配置、隐私边界
+│   ├── local-mcp-environment.md  安装、全局配置、隐私边界
+│   ├── collaboration-api.md     认领/进度/用量与跨工具接入
+│   ├── development-boundaries.md 项目开发者模块边界
+│   ├── multi-agent-workflow.md   逆向任务分工与交接方案
+│   └── single-client-workflow.md 单客户端原生子代理与主 Agent 代报
 ├── scripts/
-│   ├── install_mcp.py            写入/移除全局 MCP 配置
-│   └── check_env.py              环境自检
+│   ├── setup.py                  统一安装、独立 stdio 自检和解除注册
+│   ├── install_mcp.py            旧 WorkBuddy 安装兼容
+│   ├── check_env.py              环境自检
+│   ├── client_config.py          Codex / Claude / Cursor 配置生成
+│   └── demo_dashboard.py         独立演示数据与任务板
 ├── handoff_mcp/                  server 实现（零第三方依赖）
-└── tests/                        19 项端到端测试
+│   ├── dashboard.py              只读本地 HTTP 界面
+│   ├── locking.py                跨进程状态锁
+│   ├── paths.py                  共享状态目录与旧目录兼容
+│   └── web/                      离线 HTML / CSS / JS 界面
+└── tests/                        步骤交接、并发协作与 HTTP 测试
 ```
 
 ## 核心契约速览
 
-八个 MCP 工具：`start_session`、`get_next_step`、`report_primary_result`、`delegate_step`（主动委派）、`review_handoff`、`get_step`、`session_status`、`abort_session`。完整 JSON Schema 由 `tools/list` 暴露，唯一真源是 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。
+11 个 MCP 工具：`start_session`、`get_next_step`、`report_primary_result`、`delegate_step`、`review_handoff`、`get_step`、`session_status`、`abort_session`，以及 `claim_next_step`、`update_step_progress`、`list_sessions`。完整 JSON Schema 由 `tools/list` 暴露，唯一真源是 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。默认 `sequential` 兼容旧流程，`parallel` 使用任务认领接口。新字段与并发规则见 [references/collaboration-api.md](references/collaboration-api.md)。
 
 触发委派有三条路径：用户/技能主动调用 `delegate_step`、主模型结果被判为 refused / inability、主模型审阅时选择 `retry`。三者都计入 `attempt`、受同一终止条件约束，且都必须经 `review_handoff` 审阅。
 
@@ -65,7 +131,8 @@ relay-mcp/
 - 发往小模型的 system prompt 禁止输出思维链；user 消息仅为 `scoped_input` 的 JSON。
 - `abort_session` 标记 `destructiveHint: true`，客户端应保留人工确认。
 - 服务端无鉴权，默认假定本地 stdio 与本地模型服务；不要暴露到公网。
-- token 统计依赖模型服务返回的 `usage`，缺省按 0 计。
+- 用量来自客户端主动上报或备选模型接口的 `usage`，未知的字段留空；旧会话预算计数仍从已记录调用用量累计。费用必须由客户端提供币种与实际累计数，不读取订阅账单。
+- 状态目录仅用于同机可信客户端；不支持网络共享盘或跨机器调度。备选模型调用同步持有写锁，其他写入遇到“目录正忙”可稍后重试。
 - 文本拒绝识别可能误判含否定词的正常输出，敏感场景关闭文本模式并显式传 `status`。
 
 ## 测试
@@ -74,4 +141,6 @@ relay-mcp/
 python -m unittest discover -s tests -v
 ```
 
-23 项测试覆盖：拒绝判定四路径、主动委派（含重试与终止约束）、委派与回传隔离、重复委派、5 类终止、会话恢复、步骤契约校验、MCP 生命周期与工具错误、本地 HTTP 服务真实调用、stdio 子进程全流程。
+测试覆盖：原有步骤交接、拒绝判定、恢复、终止和 stdio 生命周期，以及独立进程抢占、DAG 依赖、写入范围互斥、认领 token 隔离、租约过期、用量去重、未知值、看板隐私投影和只读 HTTP。安装测试使用隔离用户目录，覆盖配置保留、重复安装、冲突与备份、中文和空格路径、状态目录一致性、解除注册保留数据，以及安装副本的实际 stdio 自检。本机有 Codex CLI 时还验证其原生配置生命周期；这不等同于真实模型端到端测试。
+
+GitHub CI 已配置 Windows / Linux、Python 3.10 / 3.12 测试矩阵；结果以发布后工作流实际运行为准。浏览器检查包含桌面/手机布局、筛选与搜索。

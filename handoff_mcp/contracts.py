@@ -16,7 +16,7 @@ SUPPORTED_PROTOCOL_VERSIONS = (
     "2026-07-28",
 )
 SERVER_NAME = "relay-mcp"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.2.0"
 
 # 步骤状态：awaiting_primary 表示等待主模型尝试，delegated 表示等待主模型审阅小模型产物
 STEP_STATUSES = (
@@ -93,6 +93,8 @@ _STEP_INPUT_SCHEMA: dict[str, Any] = {
         "constraints": {
             "type": "object",
             "description": "语言、输出长度、禁止操作等本步约束。",
+            "properties": {"write_paths": {"type": "array", "items": {"type": "string"},
+                                            "description": "允许修改的绝对文件或目录路径；重叠范围不同时认领。此字段不构成 OS 沙箱。"}},
             "default": {},
         },
         "expected_output": {
@@ -114,6 +116,9 @@ _STEP_SCHEMA: dict[str, Any] = {
         "id": {"type": "string", "minLength": 1, "description": "会话内唯一且稳定的步骤 id。"},
         "goal": {"type": "string", "minLength": 1, "description": "与 input.goal 一致的简短摘要。"},
         "input": _STEP_INPUT_SCHEMA,
+        "role": {"type": "string", "description": "执行角色，如 static-analysis、dynamic-analysis、protocol-analysis、implementation、verification。"},
+        "owner": {"type": "string", "description": "负责的 agent 标识；也可在认领时填写。"},
+        "model": {"type": "string", "description": "计划使用的模型；运行时可由 agent 更新为实际模型。"},
     },
     "required": ["id", "goal", "input"],
 }
@@ -126,6 +131,23 @@ _STEP_ENVELOPE_SCHEMA: dict[str, Any] = {
         "step_id": {"type": "string"},
         "index": {"type": "integer"},
         "status": {"type": "string", "enum": list(STEP_STATUSES)},
+        "role": {"type": ["string", "null"]},
+        "owner": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "claim_token": {"type": ["string", "null"], "description": "本次认领的 fencing token；所有后续写操作原样携带。"},
+        "lease_expires_at": {"type": ["number", "null"]},
+        "progress_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "progress_message": {"type": ["string", "null"]},
+        "updated_at": {"type": ["string", "null"]},
+        "usage": {
+            "type": "object",
+            "properties": {
+                "input_tokens": {"type": ["integer", "null"]},
+                "output_tokens": {"type": ["integer", "null"]},
+                "cost": {"type": ["number", "null"]},
+                "currency": {"type": ["string", "null"]},
+            },
+        },
         "actor": {"type": "string", "enum": ["none", "primary", "backup"]},
         "attempt": {"type": "integer", "description": "当前委派轮次，从 0 开始。"},
         "max_attempts": {"type": "integer"},
@@ -154,13 +176,20 @@ _STEP_ENVELOPE_SCHEMA: dict[str, Any] = {
         "elapsed_ms": {"type": ["integer", "null"]},
         "progress": {
             "type": "array",
-            "description": "仅含步骤 id 与状态的进度摘要，不含任何步骤内容。",
+            "description": "步骤状态与角色、负责人、模型、进度和已知用量；不含 payload、结果正文和认领 token。",
             "items": {
                 "type": "object",
                 "properties": {
                     "step_id": {"type": "string"},
                     "index": {"type": "integer"},
                     "status": {"type": "string"},
+                    "role": {"type": ["string", "null"]},
+                    "owner": {"type": ["string", "null"]},
+                    "model": {"type": ["string", "null"]},
+                    "progress_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "progress_message": {"type": ["string", "null"]},
+                    "updated_at": {"type": ["string", "null"]},
+                    "usage": {"type": "object"},
                 },
             },
         },
@@ -204,6 +233,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "steps": {"type": "array", "items": _STEP_SCHEMA, "minItems": 1},
                 "policy": _POLICY_SCHEMA,
                 "session_id": {"type": "string", "description": "可选，指定会话 id；缺省则生成。"},
+                "execution_mode": {"type": "string", "enum": ["sequential", "parallel"], "default": "sequential"},
             },
             "required": ["task", "steps"],
         },
@@ -240,7 +270,56 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
             "required": ["session_id", "step", "progress"],
         },
-        "annotations": {"readOnlyHint": True, "destructiveHint": False},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
+    },
+    {
+        "name": "claim_next_step",
+        "title": "认领一个可并行步骤",
+        "description": "为当前 agent 原子认领一个依赖已完成的待处理步骤；多个客户端可用同一会话并行领取不同步骤。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string"},
+                "agent_id": {"type": "string", "minLength": 1},
+                "role": {"type": "string"},
+                "model": {"type": "string"},
+                "lease_seconds": {"type": "integer", "minimum": 30, "maximum": 3600, "default": 900},
+            },
+            "required": ["session_id", "agent_id"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string"},
+                "step": {"type": ["object", "null"]},
+                "progress": _STEP_ENVELOPE_SCHEMA["properties"]["progress"],
+            },
+            "required": ["session_id", "step", "progress"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
+    },
+    {
+        "name": "update_step_progress",
+        "title": "更新 agent 进度和用量",
+        "description": "认领该步骤的 agent 更新完成百分比、当前动作、实际模型及累计 token/费用；token 与费用未知时省略。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string"},
+                "step_id": {"type": "string"},
+                "agent_id": {"type": "string"},
+                "progress_percent": {"type": "integer", "minimum": 0, "maximum": 99},
+                "message": {"type": "string", "maxLength": 500},
+                "model": {"type": "string"},
+                "input_tokens": {"type": "integer", "minimum": 0},
+                "output_tokens": {"type": "integer", "minimum": 0},
+                "cost": {"type": "number", "minimum": 0},
+                "currency": {"type": "string", "pattern": "^[A-Z]{3,8}$", "maxLength": 8},
+            },
+            "required": ["session_id", "step_id", "agent_id"],
+        },
+        "outputSchema": _STEP_ENVELOPE_SCHEMA,
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
     },
     {
         "name": "report_primary_result",
@@ -378,6 +457,23 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
 ]
 
+# Existing tool contracts stay backward compatible for unowned sequential steps.
+for _tool in TOOL_DEFINITIONS:
+    if _tool["name"] in ("report_primary_result", "delegate_step", "review_handoff", "update_step_progress"):
+        _tool["inputSchema"]["properties"]["agent_id"] = {
+            "type": "string", "description": "已认领步骤必须提供与 owner 一致的 agent_id。"
+        }
+        _tool["inputSchema"]["properties"]["claim_token"] = {
+            "type": "string", "description": "必须携带 claim_next_step 返回的最新 claim_token。"
+        }
+TOOL_DEFINITIONS.append({
+    "name": "list_sessions", "title": "读取协作任务板",
+    "description": "读取本机共享状态目录的会话、角色、进度和遥测摘要；不含任务 payload 或结果正文。",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "outputSchema": {"type": "object", "properties": {"sessions": {"type": "array"}}, "required": ["sessions"]},
+    "annotations": {"readOnlyHint": True, "destructiveHint": False},
+})
+
 
 # ---------- 校验 ----------
 
@@ -436,6 +532,19 @@ def validate_steps(steps: Any) -> list[dict[str, Any]]:
                     "只允许引用索引更小的步骤 id"
                 )
         expected = step_input.get("expected_output", {"type": "text"})
+        for key in ("role", "owner", "model"):
+            value = step.get(key)
+            if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > 120):
+                raise ValueError(f"steps[{index}].{key} 必须为 1–120 字符")
+        for key in ("payload", "constraints"):
+            if not isinstance(step_input.get(key, {}), dict):
+                raise ValueError(f"steps[{index}].input.{key} 必须是对象")
+        write_paths = step_input.get("constraints", {}).get("write_paths", [])
+        if not isinstance(write_paths, list) or any(not isinstance(p, str) or not p.strip() for p in write_paths):
+            raise ValueError("constraints.write_paths 必须为非空路径字符串数组")
+        import os
+        if any(not os.path.isabs(p) for p in write_paths):
+            raise ValueError("constraints.write_paths 必须为绝对路径")
         if not isinstance(expected, dict):
             raise ValueError(f"steps[{index}].input.expected_output 必须是对象")
         if expected.get("type", "text") not in ("text", "json"):
@@ -444,6 +553,9 @@ def validate_steps(steps: Any) -> list[dict[str, Any]]:
             {
                 "id": step_id,
                 "goal": goal,
+                "role": step.get("role"),
+                "owner": step.get("owner"),
+                "model": step.get("model"),
                 "input": {
                     "goal": inner_goal,
                     "payload": step_input.get("payload", {}),
@@ -473,8 +585,19 @@ def scoped_input(step: dict[str, Any], include_feedback: bool = True) -> dict[st
 
 
 def progress_summary(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """只暴露步骤 id / 索引 / 状态，杜绝跨步骤内容泄露。"""
+    """只暴露任务状态、负责人和遥测，不暴露步骤输入或产物内容。"""
     return [
-        {"step_id": s["id"], "index": s["index"], "status": s["status"]}
+        {
+            "step_id": s["id"],
+            "index": s["index"],
+            "status": s["status"],
+            "role": s.get("role"),
+            "owner": s.get("owner"),
+            "model": s.get("model"),
+            "progress_percent": 100 if s["status"] == "completed" else s.get("progress_percent", 0),
+            "progress_message": s.get("progress_message"),
+            "updated_at": s.get("updated_at"),
+            "usage": deepcopy(s.get("usage", {})),
+        }
         for s in steps
     ]
