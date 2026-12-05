@@ -105,12 +105,13 @@ class ImportJobTests(unittest.TestCase):
         file = source / "one.md"
         file.write_text("# One", encoding="utf-8")
         job = self.imports.start_import(project="p", group="g", directory=str(source))
+        imported_file = Path(job["items"][0]["source"])
         outside = self.root / "outside.md"
         outside.write_text("# Secret", encoding="utf-8")
         real_resolve = Path.resolve
 
         def rebound(path, *args, **kwargs):
-            return outside if path == file else real_resolve(path, *args, **kwargs)
+            return outside if path == imported_file else real_resolve(path, *args, **kwargs)
 
         with patch.object(Path, "resolve", rebound), self.assertRaisesRegex(ValueError, "之外"):
             self.imports.refresh_document(job["items"][0]["document"]["document_id"], 1)
