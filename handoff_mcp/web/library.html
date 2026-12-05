@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>文档库 / Relay</title>
+  <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/library.css">
+  <script src="/markdown.js" defer></script><script src="/library.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Relay 首页"><span class="brand-mark">r/</span> relay<span class="brand-tag">LOCAL WORKSPACE</span></a>
+    <span class="connection"><span class="dot"></span> 本机文档库</span>
+  </header>
+  <div class="shell library-shell">
+    <aside class="sidebar">
+      <nav class="workspace-nav" aria-label="工作区"><a href="/">Agent 工作台</a><a href="/library" aria-current="page">文档库</a></nav>
+      <div class="scope-panel">
+        <label for="project">项目</label><select id="project" disabled><option>读取中…</option></select>
+        <fieldset><legend>分组</legend><div id="groups"></div></fieldset>
+        <fieldset id="public-scope" hidden><legend>跨项目公共组</legend><div id="public-groups"></div></fieldset>
+      </div>
+    </aside>
+    <main class="library-main">
+      <div class="library-heading"><h1>文档库</h1><a id="back-to-results" hidden>返回资料列表</a></div>
+      <div id="library-alert" class="alert" hidden role="alert"></div>
+      <div class="management-tools" aria-label="文档库管理">
+        <button class="plain-action" data-manage="import">导入资料</button>
+        <button class="secondary-action" data-manage="memory">新增记忆</button>
+        <button class="secondary-action" data-manage="group">管理分组</button>
+        <button class="secondary-action" data-manage="jobs">导入记录</button>
+        <button class="secondary-action" data-manage="review">待复核</button>
+        <button class="secondary-action" data-manage="backup">备份与恢复</button>
+      </div>
+      <section id="browse" aria-label="资料列表">
+        <form id="search-form" class="library-tools" role="search">
+          <div class="library-search"><input id="query" type="search" placeholder="搜索标题或正文" aria-label="搜索标题或正文" maxlength="512"><button type="submit">搜索</button></div>
+          <label>类型<select id="kind"><option value="all">全部资料</option><option value="document">文档</option><option value="memory">记忆</option></select></label>
+          <label class="show-inactive"><input type="checkbox" id="inactive">包含草稿、归档与待复核资料</label>
+        </form>
+        <p id="result-status" class="result-status" role="status">正在读取分组…</p>
+        <ul id="results" class="library-results"></ul>
+        <button id="previous" class="plain-action" hidden>上一页</button>
+        <button id="more" class="plain-action" hidden>下一页</button>
+      </section>
+      <article id="reader" hidden>
+        <div id="record-scope" class="record-scope"></div>
+        <h2 id="record-title"></h2>
+        <p id="record-source" class="record-source" hidden></p>
+        <div class="reader-tools">
+          <label>阅读版本<select id="version"></select></label>
+          <label id="base-label">对比版本<select id="base"></select></label>
+          <label id="section-label">小节<select id="section"></select></label>
+          <label class="raw-label"><input type="checkbox" id="raw-markdown">Markdown 源码</label>
+        </div>
+        <div class="management-tools" id="record-actions">
+          <button class="secondary-action" data-manage="edit">编辑</button>
+          <button class="secondary-action" id="move-document" data-manage="move">移动</button>
+          <button class="secondary-action" id="archive-document" data-manage="archive">归档</button>
+          <button class="secondary-action" id="refresh-document" data-manage="refresh">刷新来源</button>
+          <button class="secondary-action" id="merge-memory" data-manage="merge">合并记忆</button>
+          <button class="secondary-action" id="conflict-memory" data-manage="conflict">冲突复核</button>
+        </div>
+        <p id="applicability" class="result-status" hidden></p>
+        <p id="comparison-label" class="result-status" hidden></p>
+        <dl id="metadata-diff" hidden></dl>
+        <div id="reading-pane" class="reading-pane">
+          <div id="old-pane" hidden><h3 id="old-label"></h3><pre id="old-text" class="markdown"></pre></div>
+          <div><h3 id="new-label" hidden></h3><div id="record-text" class="markdown rendered"></div></div>
+        </div>
+        <div class="record-references">
+          <section id="citation-panel" hidden><h3>原文出处</h3><ul id="citations"></ul></section>
+          <section id="evidence-panel" hidden><h3>验证证据</h3><ul id="evidence"></ul></section>
+          <section><h3>引用此版本的任务</h3><ul id="linked-steps"></ul><p id="no-steps">暂无引用。</p></section>
+        </div>
+      </article>
+    </main>
+  </div>
+  <dialog id="manage-dialog" aria-labelledby="manage-heading">
+    <div class="dialog-heading"><h2 id="manage-heading"></h2><button id="close-dialog" class="secondary-action" aria-label="关闭管理窗口">关闭</button></div>
+    <p id="manage-help" class="result-status" hidden></p>
+    <div id="manage-error" class="alert" role="alert" hidden></div>
+    <form id="manage-form"><div id="manage-fields" class="form-fields"></div><button id="manage-submit" class="plain-action" type="submit">保存</button></form>
+    <div id="manage-result" role="status"></div>
+  </dialog>
+</body>
+</html>

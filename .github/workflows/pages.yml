@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/**'
       - '.github/workflows/pages.yml'
+      - 'tests/test_pages.py'
   workflow_dispatch:
 
 permissions:
@@ -27,12 +28,31 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Validate public pages
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests -p test_pages.py -v
+          node --check docs/assets/site.js
+          node --check docs/demo/demo.js
+      - name: Stage public files
+        run: |
+          mkdir -p _site/assets _site/demo
+          cp docs/index.html docs/llms.txt docs/.nojekyll _site/
+          cp docs/assets/* _site/assets/
+          cp docs/demo/index.html docs/demo/demo.css docs/demo/demo.js _site/demo/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload static site
         uses: actions/upload-pages-artifact@v4
         with:
-          path: docs
+          path: _site
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

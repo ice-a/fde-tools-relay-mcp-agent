@@ -1,10 +1,30 @@
 # relay-mcp
 
-**[项目介绍与交互式安装指南](https://ice-a.github.io/fde-tools-relay-mcp-agent/)** · [GitHub 仓库](https://github.com/ice-a/fde-tools-relay-mcp-agent) · [完整安装文档](INSTALL.md)
+**[项目介绍与交互式安装指南](https://ice-a.github.io/fde-tools-relay-mcp-agent/)** · [工作台在线演示](https://ice-a.github.io/fde-tools-relay-mcp-agent/demo/) · [GitHub 仓库](https://github.com/ice-a/fde-tools-relay-mcp-agent) · [完整安装文档](INSTALL.md)
 
 面向逆向分析与协同开发的本地多 agent 任务板和 MCP 服务。Codex、Claude Code 及其他 stdio MCP 客户端可通过同一状态目录共享任务：按角色和依赖认领工作、更新进度、记录模型与已知用量。Python 3.10+，无第三方运行依赖。
 
 协调 agent 拆分任务，各工具中的 agent 领取自己的步骤并提交产物；服务端持有权威状态。保留旧版串行步骤交接和 OpenAI-compatible 备选模型能力。服务不自动启动外部客户端或读取它们的私有会话历史。
+
+## 分组文档库与任务模板
+
+将资料保存到「项目 / 分组」。Relay 可以把单篇网页正文或已有 Markdown 保存为有版本的文档。宿主 Agent 可从选定分组提炼经验，为每条记忆引用具体版本和小节。下次新开会话，仍可按同一分组检索。
+
+给已连接的 Agent 发送以下任一指令即可开始。
+
+- 「把这个链接存到『商城 / Web 分析』，保留代码和表格。从分页小节提炼一条有出处的记忆。」
+- 「在『商城 / Web 分析』里查之前怎么处理分页，给我记忆引用的原文章节和版本。」
+- 「使用软件开发模板跟踪这个缺陷，在当前项目里找历史记录，完成后归档改动和测试结果。」
+
+软件开发、Web 分析和移动端分析共用本机知识库。工作台支持导入、编辑、移动、归档、Markdown 阅读、版本比较、批量重试、公共组选择、记忆合并与冲突复核，以及 ZIP 导出和备份恢复。文档移动后，旧任务仍能读取原版本。[文档库使用说明](references/knowledge-library.md)
+
+文档和记忆保留每个版本的保存时间与正文哈希。来源小节改变后，相关记忆标记为待复核，新任务默认检索仍然有效的记忆。
+
+领域模板的默认总时限为 4 小时，调用方可通过 `policy.max_wall_time_ms` 调整。
+
+任务遇到阻塞会暂停。通过 `resume_session` 补充输入后续跑未完成步骤，保留完成记录并更新认领凭证。软件开发适配可创建和清理 worktree、采集代码差异、运行测试并记录退出码。Web 适配可导入脱敏 HAR、保存 JavaScript 来源和参数定位、重放样本检查解析结果。移动端适配可建立 APK / IPA 档案，解析 Manifest、DEX 方法和 plist，调用已安装的 ADB、JADX、Frida 或符号工具并归档证据。[执行适配与证据](references/execution-tools.md)
+
+静态导入、资料库和任务服务使用 Python 标准库。动态页面提取需要 Playwright 及 Chromium，文字型 PDF 提取需要 pypdf 或 pdftotext。`import_capabilities` 和 `tool_environment` 返回本机可用工具及实际版本。
 
 ## 快速开始：安装到 .agents
 
@@ -104,7 +124,7 @@ relay-mcp/
 │   ├── client_config.py          Codex / Claude / Cursor 配置生成
 │   └── demo_dashboard.py         独立演示数据与任务板
 ├── handoff_mcp/                  server 实现（零第三方依赖）
-│   ├── dashboard.py              只读本地 HTTP 界面
+│   ├── dashboard.py              本地任务与资料管理 HTTP 界面
 │   ├── locking.py                跨进程状态锁
 │   ├── paths.py                  共享状态目录与旧目录兼容
 │   └── web/                      离线 HTML / CSS / JS 界面
@@ -113,7 +133,7 @@ relay-mcp/
 
 ## 核心契约速览
 
-12 个 MCP 工具涵盖会话、认领、进度、交接和软件更新。`tools/list` 返回全部输入和输出字段，定义位于 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。默认 `sequential` 兼容旧流程，`parallel` 使用任务认领接口。见 [接口契约](references/interface-contract.md) 和 [协作 API](references/collaboration-api.md)。
+50 个 MCP 工具覆盖任务协作、资料管理、批量提取和开发分析工具接入。`tools/list` 返回输入与输出字段，定义位于 `handoff_mcp/contracts.py::TOOL_DEFINITIONS`。默认 `sequential` 兼容已有流程，`parallel` 使用任务认领接口。[接口契约](references/interface-contract.md) · [协作 API](references/collaboration-api.md)
 
 触发委派有三条路径：用户/技能主动调用 `delegate_step`、主模型结果被判为 refused / inability、主模型审阅时选择 `retry`。三者都计入 `attempt`、受同一终止条件约束，且都必须经 `review_handoff` 审阅。
 
@@ -139,6 +159,6 @@ relay-mcp/
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖：原有步骤交接、拒绝判定、恢复、终止和 stdio 生命周期，以及独立进程抢占、DAG 依赖、写入范围互斥、认领 token 隔离、租约过期、用量去重、未知值、看板隐私投影和只读 HTTP。安装测试使用隔离用户目录，覆盖配置保留、重复安装、冲突与备份、中文和空格路径、状态目录一致性、解除注册保留数据，以及安装副本的实际 stdio 自检。本机有 Codex CLI 时还验证其原生配置生命周期；这不等同于真实模型端到端测试。
+测试覆盖步骤交接、暂停恢复、stdio 生命周期、并发认领、文档历史引用、公共组隔离、备份校验、检索评测、批量导入和执行证据。浏览器测试覆盖管理操作、分页、版本、任务跳转和同源写入校验。安装测试在隔离目录中验证配置保留和安装副本的实际 stdio 自检。
 
-GitHub CI 已配置 Windows / Linux、Python 3.10 / 3.12 测试矩阵；结果以发布后工作流实际运行为准。浏览器检查包含桌面/手机布局、筛选与搜索。
+GitHub CI 配置 Windows / Linux、Python 3.10 / 3.12 测试矩阵，并安装 Playwright Chromium 和 pypdf 运行浏览器及提取用例。设置 `RELAY_BROWSER_TESTS=1` 后可在本机运行同一套可选检查，CI 实际结果以工作流运行记录为准。

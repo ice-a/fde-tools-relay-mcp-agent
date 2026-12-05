@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f1e9">
-  <title>Relay MCP — 给 Agent 团队明确的分工与边界</title>
-  <meta name="description" content="本地多 Agent 协作任务板与 MCP 服务。在 Codex、Claude Code、Cursor 等工具中分配任务、创建子代理、跟踪进度和已知用量。共享安装到 .agents。">
-  <meta property="og:title" content="Relay MCP · 让 Agent 团队有序协作">
-  <meta property="og:description" content="一个客户端，多个子代理。明确分工、共享任务、验证结果。查看安装步骤与可直接复制的 Agent 提示词。">
+  <title>Relay MCP — 本地 Agent 协作与知识库</title>
+  <meta name="description" content="面向开发与授权分析的本地 MCP 工作台。按项目保存资料、引用经验、分配 Agent 任务并归档证据。查看在线演示与安装指南。">
+  <meta property="og:title" content="Relay MCP · 本地 Agent 协作与知识库">
+  <meta property="og:description" content="把项目资料、任务和验证证据连起来。体验静态演示，选择客户端，再安装到本机。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ice-a.github.io/fde-tools-relay-mcp-agent/">
   <link rel="canonical" href="https://ice-a.github.io/fde-tools-relay-mcp-agent/">
@@ -23,7 +23,7 @@
         <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 7v18M7 16h9c6 0 9-3 9-9M16 16l9 9" stroke="currentColor" stroke-width="2.4"/><circle cx="7" cy="7" r="3" fill="currentColor"/><circle cx="7" cy="25" r="3" fill="currentColor"/><circle cx="25" cy="7" r="3" fill="currentColor"/><circle cx="25" cy="25" r="3" fill="currentColor"/></svg>
         <span>relay<span class="brand-suffix">/mcp</span></span>
       </a>
-      <nav class="desktop-nav" aria-label="主导航"><a href="#overview">项目介绍</a><a href="#install">安装使用</a><a href="#workflow">子代理协作</a><a href="#faq">常见问题</a></nav>
+      <nav class="desktop-nav" aria-label="主导航"><a href="#overview">项目介绍</a><a href="#knowledge">资料与证据</a><a href="./demo/">在线演示</a><a href="#install">安装使用</a></nav>
       <a class="repository-link" href="https://github.com/ice-a/fde-tools-relay-mcp-agent" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
     </div>
   </header>
@@ -32,10 +32,10 @@
     <section class="hero container" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="eyebrow"><span class="signal-dot"></span> LOCAL FIRST. WORK TOGETHER.</p>
-        <h1 id="hero-title">把复杂任务，<br>交给有边界的<br><em>Agent 团队。</em></h1>
-        <p class="hero-description">让主 Agent 拆分任务，子代理各司其职。<br class="desktop-break">用一份共享状态，看清谁在做什么、进展如何，<br class="desktop-break">以及哪些结论已经得到验证。</p>
-        <div class="hero-actions"><a class="button button-dark" href="#install">开始安装 <span aria-hidden="true">↗</span></a><a class="text-link" href="#workflow">只开一个客户端，怎么用？ <span aria-hidden="true">↓</span></a></div>
-        <div class="hero-facts"><span>Python 3.10+</span><span>零第三方运行依赖</span><span>本地 stdio MCP</span></div>
+        <h1 id="hero-title">Agent 的任务，<br>资料和证据，<br><em>在本地接起来。</em></h1>
+        <p class="hero-description">面向开发与授权分析的 MCP 工作台。<br class="desktop-break">按项目查资料、分配工作，再把验证结果<br class="desktop-break">存成下次可引用的经验。</p>
+        <div class="hero-actions"><a class="button button-dark" href="./demo/">体验在线演示 <span aria-hidden="true">↗</span></a><a class="text-link" href="#install">选择客户端并安装 <span aria-hidden="true">↓</span></a></div>
+        <div class="hero-facts"><span>Python 3.10+</span><span>核心使用标准库</span><span>本地 stdio MCP</span></div>
       </div>
 
       <div class="hero-visual" aria-label="任务板界面示意，所有进度均为演示数据">
@@ -56,13 +56,23 @@
     <div class="compatibility-strip"><div class="container compatibility-inner"><p>一份共享安装，接入不同工作方式</p><div><span>Codex</span><span>Claude Code</span><span>Cursor</span><span>WorkBuddy</span><span class="other-client">其他 MCP 客户端 ↗</span></div></div></div>
 
     <section class="section container" id="overview" aria-labelledby="overview-title">
-      <div class="section-heading"><div><p class="eyebrow">01 / WHY RELAY</p><h2 id="overview-title">协作不止是<br>多开几个对话框。</h2></div><p class="section-intro">Relay 为授权逆向分析和协同开发提供共享任务队列。宿主运行 Agent，Relay 让任务、边界和交接有据可查。</p></div>
+      <div class="section-heading"><div><p class="eyebrow">01 / WHY RELAY</p><h2 id="overview-title">任务分工，<br>每一步都有出处。</h2></div><p class="section-intro">宿主运行 Agent，Relay 保存共享任务和知识。软件开发、Web 分析与移动端分析使用同一套资料、引用和交接约定。</p></div>
       <div class="feature-grid">
         <article class="feature"><span class="feature-number">01</span><h3>每项任务，有明确边界</h3><p>指定角色、输入、报告路径与依赖。原子认领、租约和 claim token，避免合作执行者重复接手或提交过期结果。</p><span class="feature-tag">ROLE · DEPENDENCY · OWNERSHIP</span></article>
         <article class="feature"><span class="feature-number">02</span><h3>每次交接，留下证据</h3><p>静态分析与动态观察可以并行。验证任务等待前序完成，协调者对照产物和复现条件整合结论。</p><span class="feature-tag">OBSERVE · REPORT · VERIFY</span></article>
         <article class="feature"><span class="feature-number">03</span><h3>每个状态，如实呈现</h3><p>查看负责人、已上报模型、进度和最近动作。只记录已知 Token 与费用；未知就保留未知，不估算订阅账单。</p><span class="feature-tag">PROGRESS · MODEL · KNOWN USAGE</span></article>
       </div>
       <p class="boundary-note"><span aria-hidden="true">↳</span> 写入范围是协作调度约定，不是操作系统沙箱。实际权限由客户端控制；Relay 不会自行启动子代理。</p>
+    </section>
+
+    <section class="section container" id="knowledge" aria-labelledby="knowledge-title">
+      <div class="section-heading"><div><p class="eyebrow">PROJECT / GROUP / EVIDENCE</p><h2 id="knowledge-title">下次遇到同类问题，<br>从已有证据开始。</h2></div><p class="section-intro">资料按「项目 / 分组」保存。记忆引用文档的具体版本和小节；来源变化后标记待复核，任务结果可以追溯到执行证据。</p></div>
+      <div class="feature-grid">
+        <article class="feature"><span class="feature-number">01</span><h3>分组资料与跨会话记忆</h3><p>导入网页或 Markdown，检索已有经验，阅读原文与历史版本。公共组由调用者明确选择。</p><a class="text-link" href="./demo/#library">试用资料检索 ↗</a></article>
+        <article class="feature"><span class="feature-number">02</span><h3>三个领域任务模板</h3><p>从资料检索开始，经过实现或分析、独立验证，再归档结论。输入缺失时暂停，补充后继续。</p><a class="text-link" href="./demo/#tasks">查看模板流程 ↗</a></article>
+        <article class="feature"><span class="feature-number">03</span><h3>可回查的执行证据</h3><p>代码差异、测试日志、脱敏请求和样本档案保存为证据引用，供任务与记忆复用。</p><a class="text-link" href="./demo/#evidence">查看证据示例 ↗</a></article>
+      </div>
+      <p class="boundary-note"><span aria-hidden="true">↳</span> 在线演示只使用虚构数据。实际任务和资料保存在本机；动态网页与 PDF 提取需要额外工具。</p>
     </section>
 
     <section class="install-section" id="install" aria-labelledby="install-title">
@@ -136,6 +146,8 @@ python scripts/setup.py update --source .</pre><a class="text-link" href="https:
     <section class="section container faq-section" id="faq" aria-labelledby="faq-title"><div><p class="eyebrow">04 / BEFORE YOU GO</p><h2 id="faq-title">几个实际问题。</h2><p class="faq-aside">边界说清楚，<br>协作才能走得更远。</p><a class="text-link" href="https://github.com/ice-a/fde-tools-relay-mcp-agent/issues" target="_blank" rel="noopener noreferrer">反馈问题 ↗</a></div><div class="faq-list">
       <details open><summary>安装到 .agents，所有工具都能自动识别吗？</summary><p>不保证。共享包放在 <code>~/.agents/skills/relay-mcp</code>；安装器为已支持的工具配置 MCP，并按需要增加轻量 Skill 入口。其他工具使用通用配置，按宿主要求导入或明确读取共享 <code>SKILL.md</code>。</p></details>
       <details><summary>Relay 会自动创建子代理吗？</summary><p>创建、等待和管理子代理由客户端负责。Relay 提供任务队列、认领、租约和看板。要让原生子代理出现在看板上，需要它直接上报，或由主 Agent 根据真实执行信息代报。</p></details>
+      <details><summary>GitHub Pages 能查看我的本地任务和文档吗？</summary><p>Pages 提供项目介绍、安装指南和虚构数据的静态演示，不连接本机服务。实际工作台地址由本机工具返回；资料、任务和证据保存在本机状态目录。</p></details>
+      <details><summary>网页、PDF 和移动端分析需要什么环境？</summary><p>核心任务服务和静态文档管理使用 Python 标准库。动态网页提取需要 Playwright 与 Chromium，文字型 PDF 提取需要 pypdf 或 pdftotext。移动端工具接入需要本机已安装相应工具和已授权的样本或设备。</p></details>
       <details><summary>可以使用 DeepSeek 或不同厂商的模型吗？</summary><p>Relay 不绑定模型厂商。使用 DeepSeek 的 Agent 宿主只要支持本地 stdio MCP，就可以接入。一个宿主是否能给不同子代理选择不同厂商，取决于宿主或额外模型路由层；本项目不自动提供跨厂商路由。</p></details>
       <details><summary>Token 和费用会自动统计吗？</summary><p>只记录执行者明确上报或备选模型接口返回的已知用量；费用按提供的币种记录。宿主没有提供的数据会显示“未上报”，不会读取其他应用的私有历史或推算订阅账单。</p></details>
       <details><summary>支持多台电脑一起运行吗？</summary><p>当前面向同一台机器的本地文件系统。多个客户端共享同一个绝对状态目录，不支持网络共享盘或跨机器分布式调度。请勿把无鉴权的本地服务暴露到公网。</p></details>
@@ -144,7 +156,7 @@ python scripts/setup.py update --source .</pre><a class="text-link" href="https:
 
     <section class="closing-section container"><p class="eyebrow">LESS COORDINATION NOISE. MORE VERIFIED WORK.</p><h2>下一次复杂任务，<br>从明确分工开始。</h2><a class="button button-dark" href="#install">选择客户端并安装 <span aria-hidden="true">↗</span></a></section>
   </main>
-  <footer class="site-footer"><div class="container footer-inner"><a class="brand" href="#">relay<span class="brand-suffix">/mcp</span></a><p>源码分发 · 本地运行 · 如实记录</p><nav aria-label="页脚导航"><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent">GitHub ↗</a><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent/blob/main/INSTALL.md">安装文档 ↗</a><a href="./llms.txt">给 Agent 的说明 ↗</a></nav></div></footer>
+  <footer class="site-footer"><div class="container footer-inner"><a class="brand" href="#">relay<span class="brand-suffix">/mcp</span></a><p>源码分发 · 本地运行 · 如实记录</p><nav aria-label="页脚导航"><a href="./demo/">在线演示 ↗</a><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent/blob/main/INSTALL.md">安装文档 ↗</a><a href="./llms.txt">给 Agent 的说明 ↗</a></nav></div></footer>
   <div class="copy-status" id="copy-status" role="status" aria-live="polite"></div>
 </body>
 </html>

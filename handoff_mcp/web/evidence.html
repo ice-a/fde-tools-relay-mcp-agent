@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>分析证据 / Relay</title>
+  <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/library.css">
+  <script src="/evidence.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/" aria-label="Relay 首页"><span class="brand-mark">r/</span> relay</a><span class="connection">本机分析证据</span></header>
+  <div class="shell library-shell">
+    <aside class="sidebar"><nav class="workspace-nav" aria-label="工作区"><a href="/">Agent 工作台</a><a href="/library">文档库</a></nav><p class="result-status">归档文件读取时会校验 SHA-256。</p></aside>
+    <main class="library-main">
+      <div class="library-heading"><h1 id="evidence-title">分析证据</h1><a id="evidence-task" hidden>返回关联任务</a></div>
+      <div id="evidence-error" class="alert" hidden role="alert"></div>
+      <p id="evidence-meta" class="record-scope"></p>
+      <h2>结果</h2><pre id="evidence-result" class="markdown"></pre>
+      <div class="reader-tools"><label>归档文件<select id="evidence-files"><option value="">选择文件</option></select></label><button id="evidence-download" class="secondary-action" hidden>下载文件</button></div>
+      <p id="evidence-hash" class="result-status"></p>
+      <p id="evidence-binary" class="result-status" hidden></p>
+      <pre id="evidence-content" class="markdown" hidden></pre>
+    </main>
+  </div>
+</body>
+</html>

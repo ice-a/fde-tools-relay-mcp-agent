@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f1e9">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>Relay MCP — 工作台交互演示</title>
+  <meta name="description" content="用虚构数据体验 Relay 的任务模板、分组资料检索与证据引用。演示无需安装，不连接本机服务。">
+  <meta property="og:title" content="Relay MCP · 工作台交互演示">
+  <meta property="og:description" content="切换任务模板、检索分组资料、查看验证证据。实际数据保存在本机。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ice-a.github.io/fde-tools-relay-mcp-agent/demo/">
+  <link rel="canonical" href="https://ice-a.github.io/fde-tools-relay-mcp-agent/demo/">
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="./demo.css">
+  <script src="./demo.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至正文</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="工作台导航">
+      <a class="brand" href="../" aria-label="Relay MCP 项目首页"><span class="brand-symbol" aria-hidden="true">r/</span>relay<span>/mcp</span></a>
+      <div class="space-label"><span class="signal" aria-hidden="true"></span> 示例工作空间 <span class="mono">01</span></div>
+      <nav class="view-nav" aria-label="演示视图">
+        <a href="#tasks" data-view="tasks" aria-current="page"><span aria-hidden="true">01</span>任务工作台<span aria-hidden="true">↗</span></a>
+        <a href="#library" data-view="library"><span aria-hidden="true">02</span>分组资料库<span aria-hidden="true">↗</span></a>
+        <a href="#evidence" data-view="evidence"><span aria-hidden="true">03</span>执行证据<span aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="sidebar-note"><p class="eyebrow">LOCAL FIRST</p><p>资料跟着项目走，<br>结论带着证据走。</p><span>本页使用虚构数据。所有演示操作仅在当前页面生效。</span></div>
+      <a class="install-link" href="../#install">安装到本机 <span aria-hidden="true">↗</span></a>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar"><p>RELAY <span aria-hidden="true">/</span> <span id="breadcrumb">任务工作台</span></p><div><span class="demo-label">交互演示</span><a href="../">项目介绍 ↗</a><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div></header>
+      <main id="main">
+        <div class="demo-notice"><span class="signal" aria-hidden="true"></span><p>虚构项目与数据 · 演示不执行命令，也不连接本机工作台。刷新可还原初始状态。</p></div>
+
+        <section id="tasks-view" class="view" aria-labelledby="tasks-title">
+          <div class="page-heading"><div><p class="eyebrow">01 / TASKS</p><h1 id="tasks-title">从资料到验证，<br>留下一条完整记录。</h1><p>选择领域模板，查看任务、分工和交付物的连接方式。</p></div><span class="index-mark" aria-hidden="true">01</span></div>
+          <div class="template-selector" role="group" aria-label="任务模板">
+            <button type="button" data-template="software" aria-pressed="true">软件开发</button>
+            <button type="button" data-template="web" aria-pressed="false">Web 分析</button>
+            <button type="button" data-template="mobile" aria-pressed="false">移动端分析</button>
+          </div>
+          <article class="task-panel">
+            <div class="panel-heading"><div><p class="eyebrow" id="task-group">示例项目 / 软件开发</p><h2 id="task-title">修复空搜索结果的分页状态</h2></div><span class="status-pill" id="task-status">演示进行中</span></div>
+            <div class="task-layout"><div><ol class="step-list" id="step-list"></ol><div class="task-controls"><button class="button primary" type="button" id="advance-task">演示完成当前步骤</button><button class="button" type="button" id="pause-task">演示暂停</button><button class="text-button" type="button" id="reset-task">重置示例</button></div></div><aside class="task-context" aria-label="当前任务信息"><p class="eyebrow">CONTEXT & REFERENCES</p><h3>先找历史经验</h3><p id="task-context"></p><button class="reference-button" type="button" id="task-source">查看关联资料 <span aria-hidden="true">↗</span></button><div class="context-rule"></div><p class="eyebrow">执行与用量</p><p>实际 Agent 由宿主启动。<br>模型、Token、费用：未上报。</p><p class="fine-print">本页按钮仅改变示例状态。任务完成需由执行者提交并通过实际验收。</p></aside></div>
+          </article>
+          <div class="section-footer"><p>输入不足时暂停，补充输入后继续。完成的步骤保留记录。</p><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent/blob/main/references/single-client-workflow.md">阅读协作约定 ↗</a></div>
+        </section>
+
+        <section id="library-view" class="view" aria-labelledby="library-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">02 / KNOWLEDGE</p><h1 id="library-title">经验有出处，<br>下次可以接着用。</h1><p>按分组找资料，打开记忆，回到它引用的文档小节。</p></div><span class="index-mark" aria-hidden="true">02</span></div>
+          <div class="library-tools"><div class="search-field"><label for="knowledge-search">搜索资料与记忆</label><input id="knowledge-search" type="search" placeholder="试试「分页」「请求」「构建」" autocomplete="off" maxlength="200"></div><div class="group-field"><label for="knowledge-group">项目分组</label><select id="knowledge-group"><option value="all">示例项目 / 全部分组</option><option value="software">软件开发</option><option value="web">Web 分析</option><option value="mobile">移动端分析</option></select></div></div>
+          <div class="result-heading"><p id="result-count" role="status" aria-live="polite"></p><button class="text-button" id="clear-search" type="button">清空筛选</button></div>
+          <div class="library-layout"><div id="knowledge-list" class="knowledge-list" aria-label="资料结果"></div><article id="document-detail" class="document-detail" aria-label="资料详情"></article></div>
+          <div class="section-footer"><p>来源版本变化后，记忆会标记待复核。可复用结论需要明确适用条件。</p><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent/blob/main/references/knowledge-library.md">阅读文档库说明 ↗</a></div>
+        </section>
+
+        <section id="evidence-view" class="view" aria-labelledby="evidence-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">03 / EVIDENCE</p><h1 id="evidence-title">查看结论，<br>也能回查验证过程。</h1><p>任务引用固定的证据记录，保留输入、观察结果和适用范围。</p></div><span class="index-mark" aria-hidden="true">03</span></div>
+          <div class="evidence-layout"><div id="evidence-list" class="evidence-list" aria-label="证据列表"></div><article class="evidence-detail" id="evidence-detail" aria-label="证据详情"></article></div>
+          <div class="section-footer"><p>这里的命令与结果均为演示文本，没有在浏览器中执行。</p><a href="https://github.com/ice-a/fde-tools-relay-mcp-agent/blob/main/references/execution-tools.md">阅读执行适配说明 ↗</a></div>
+        </section>
+        <noscript><p class="no-script">交互演示需要 JavaScript。<a href="../#install">查看安装指南</a>，或从项目首页阅读功能介绍。</p></noscript>
+      </main>
+      <footer class="app-footer"><span>RELAY MCP / LOCAL WORKSPACE</span><a href="../#install">准备好自己的项目后，安装到本机 ↗</a></footer>
+    </div>
+  </div>
+  <div class="screen-reader" role="status" aria-live="polite" id="demo-status"></div>
+</body>
+</html>

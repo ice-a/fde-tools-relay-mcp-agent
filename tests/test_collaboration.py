@@ -256,7 +256,7 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(self.engine.session_status(sid)["state"], "completed")
         self.assertEqual(len(claude_client("list_sessions")["sessions"]), 1)
 
-    def test_dashboard_reads_same_state_and_is_read_only(self):
+    def test_dashboard_reads_same_state_and_rejects_untrusted_writes(self):
         self.start([task("a")])
         server = create_dashboard(self.engine, 0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -271,7 +271,7 @@ class CollaborationTests(unittest.TestCase):
                     self.assertEqual(response.status, 200)
                     self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
             for request, expected in ((urllib.request.Request(base + "/api/board", headers={"Host": "attacker.example"}), 403),
-                                      (urllib.request.Request(base + "/api/board", data=b"{}"), 501)):
+                                      (urllib.request.Request(base + "/api/board", data=b"{}"), 403)):
                 with self.assertRaises(urllib.error.HTTPError) as context:
                     urllib.request.urlopen(request)
                 self.assertEqual(context.exception.code, expected)

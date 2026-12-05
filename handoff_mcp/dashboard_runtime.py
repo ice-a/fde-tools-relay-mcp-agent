@@ -13,6 +13,7 @@ import time
 import uuid
 
 from .locking import StateLock
+from .contracts import SERVER_VERSION
 
 
 def state_identity(directory: Path) -> str:
@@ -45,7 +46,8 @@ def instance_at(port: int, identity: str) -> str | None:
         if response.status == 200:
             data = json.loads(response.read(1024))
             if (isinstance(data, dict) and data.get("service") == "relay-mcp-dashboard"
-                    and data.get("state_id") == identity and isinstance(data.get("instance"), str)):
+                    and data.get("state_id") == identity and data.get("version") == SERVER_VERSION
+                    and isinstance(data.get("instance"), str)):
                 return data["instance"]
     except (OSError, http.client.HTTPException, ValueError):
         pass

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Relay / Agent 工作台</title>
-  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/library.css"><script src="/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -13,16 +13,22 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="workspace-label">工作空间 <span>01</span></div>
-      <div class="nav-current"><span>◈</span> Agent 工作台</div>
+      <nav class="workspace-nav" aria-label="工作区"><a href="/" aria-current="page">Agent 工作台</a><a href="/library">文档库</a></nav>
       <div class="section-label">会话 <span id="session-count">0</span></div>
       <label for="session" class="sr-only">选择会话</label><select id="session"><option value="" data-key="">暂无会话</option></select>
       <div id="sessions" class="session-list"></div>
-      <div class="sidebar-bottom"><span class="dot"></span> 本机只读视图<p>MCP stdio · 共享状态目录<br>每 2 秒同步一次</p><button id="guide-toggle">查看接入方式 ↗</button></div>
+      <div class="sidebar-bottom"><span class="dot"></span> 本机工作台<p>MCP stdio · 共享状态目录<br>每 2 秒同步一次</p><button id="guide-toggle">查看接入方式 ↗</button></div>
     </aside>
     <main>
       <div class="breadcrumb">WORKSPACE <span>/</span> AGENT OPERATIONS</div>
-      <div class="heading"><div><h1>Agent 工作台<span class="live-tag">LIVE</span></h1><p id="subtitle">观察每个 agent 的任务、进度与实际用量。</p></div><span class="readonly">◉ 只读观测</span></div>
+      <div class="heading"><div><h1>Agent 工作台<span class="live-tag">LIVE</span></h1><p id="subtitle">观察每个 agent 的任务、进度与实际用量。</p></div></div>
       <div id="alert" class="alert" hidden role="status"></div>
+      <a id="session-library" class="scope-link" hidden></a>
+      <div id="session-controls" class="management-tools session-controls" hidden>
+        <button id="pause-session" class="secondary-action">暂停任务</button>
+        <button id="resume-session" class="secondary-action">补充输入并续跑</button>
+        <span id="session-action-status" role="status"></span>
+      </div>
       <section class="metrics" aria-label="会话统计">
         <div><span class="metric-label">任务完成</span><strong id="m-complete">—</strong><small id="m-progress">等待任务</small></div>
         <div><span class="metric-label">工作中的 Agent</span><strong id="m-active">—</strong><small id="m-active-note">按当前认领计算</small></div>
@@ -41,6 +47,15 @@
       <footer><span>RELAY / AGENT OBSERVABILITY</span><span id="footer-note">无任务输入或结果正文通过此界面展示</span></footer>
     </main>
   </div>
+  <dialog id="session-dialog" aria-labelledby="session-dialog-title">
+    <div class="dialog-heading"><h2 id="session-dialog-title">补充输入并续跑</h2><button id="session-dialog-close" class="secondary-action">关闭</button></div>
+    <div id="session-dialog-error" class="alert" role="alert" hidden></div>
+    <form id="session-form"><div class="form-fields">
+      <label id="pause-reason-label">暂停原因<input id="pause-reason" maxlength="2000"></label>
+      <label id="resume-inputs-label">补充输入<textarea id="resume-inputs" rows="8" placeholder='{"step_id":{"补充字段":"内容"}}'></textarea><small>填写以步骤 ID 为键的 JSON 对象。留空时使用已有输入续跑。</small></label>
+      <label id="resume-policy-label">恢复策略<textarea id="resume-policy" rows="3" placeholder='{"max_total_seconds":14400}'></textarea><small>可选。需要调整运行时限时填写策略 JSON。</small></label>
+    </div><button id="session-dialog-submit" class="plain-action" type="submit">续跑未完成步骤</button></form>
+  </dialog>
   <template id="session-template"><button class="session-item"><span class="session-name"></span><small><span></span><span></span></small></button></template>
   <template id="activity-template"><div class="activity-item"><time></time><strong></strong><p></p></div></template>
   <template id="step-template">
@@ -51,6 +66,8 @@
       <p class="step-message"></p>
       <div class="step-bottom"><span>TOKENS <b></b></span><span>COST <b></b></span><span></span></div>
       <div class="step-extra backup" hidden></div><div class="step-extra dependencies" hidden></div><div class="step-extra paths" hidden></div>
+      <div class="step-extra pinned-items" hidden><span>引用资料</span><div></div></div>
+      <div class="step-extra analysis-items pinned-items" hidden><span>分析证据</span><div></div></div>
     </article>
   </template>
 </body>

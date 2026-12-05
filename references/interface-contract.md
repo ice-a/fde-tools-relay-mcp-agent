@@ -22,11 +22,11 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 
 步骤是最小可验证工作单元；跨步骤数据只能通过 `depends_on` + artifact 引用；任何工具都只接收或返回当前步骤的 `input`，不携带完整对话历史。
 
-## 十二个工具
+## 任务、交接与软件更新
 
 | 工具 | 作用 | 关键入参 | 返回 |
 |---|---|---|---|
-| `start_session` | 注册任务与步骤 | `task`, `steps`, `policy?`, `session_id?` | `session_id`, `policy`, `next_step`, `progress` |
+| `start_session` | 注册任务，或展开领域模板 | `task`，`steps` 或 `template`，`project?`、`groups?`、`context?`、`policy?`、`session_id?` | `session_id`、`policy`、`next_step`、`progress`，已绑定时含 `knowledge` |
 | `get_next_step` | 获取下一步（delegated 优先） | `session_id` | `step`, `progress` |
 | `report_primary_result` | 提交主模型本步结果 | `session_id`, `step_id`, `result`, `status?`, `reason?`, `error?` | 单步信封 |
 | `delegate_step` | **主动委派**当前步骤，无需先尝试/拒绝 | `session_id`, `step_id`, `reason?`, `feedback?` | 单步信封 |
@@ -40,6 +40,28 @@ MCP server 遵循 `2025-06-18`，stdio transport。`tools/list` 原样暴露 `ha
 | `update_relay` | 检查或升级共享安装 | `mode: check（默认）或 apply` | `status`, `installed_version`, `available_version`, `restart_required` |
 
 成功调用工具可附带 `dashboard_url`，指向当前状态目录的本地工作台。客户端在关闭自动启动或服务启动失败时仍可正常处理原工具结果。软件更新仅用于统一安装器管理的副本，从官方 GitHub main 获取源码，任务更新继续使用 `update_step_progress`。
+
+## 文档库与模板工具
+
+| 工具 | 操作 |
+| --- | --- |
+| `create_knowledge_group`、`list_knowledge_groups` | 预建分组并枚举各组文档和记忆数量 |
+| `import_document`、`read_document` | 导入单篇链接或 Markdown，按文档 ID、版本和小节阅读 |
+| `search_knowledge` | 在同一项目的一组或多组中查找文档和记忆，按 `limit`、`offset` 分页，返回版本引用、片段和 `next_offset` |
+| `save_memory`、`read_memory` | 新建、修订、归档记忆，保留指定版本的出处和验证证据 |
+| `list_task_templates` | 查看研发、Web、移动端模板的可选输入和验收步骤 |
+
+`start_session` 的 `steps` 与 `template` 必须二选一。模板会话需要 `project`，`groups` 默认使用模板分组，`context` 用于填写模板上下文。自定义步骤通过 `input.payload` 传上下文，绑定知识组时同时提供 `project` 和 `groups`。跨项目公共组通过 `public_groups=[{"project":"公共","group":"软件开发"}]` 显式选择。带绑定的步骤信封及 `session_status` 会返回 `knowledge`。模板遇到无法完成的步骤时进入 `paused`，`terminal_reason` 为空，`pause_reason` 保留原因。[使用示例](knowledge-library.md)
+
+模板与并行会话的 `max_wall_time_ms` 默认值为 14400000，即 4 小时。自定义顺序会话默认值为 600000，即 10 分钟。显式传入的 `policy.max_wall_time_ms` 优先。
+
+`pause_session(session_id, reason?)` 撤销未完成步骤的认领。`resume_session(session_id, inputs?, policy?)` 将按步骤 ID 给出的 `inputs` 对象合并到对应 `payload`，保留完成产物及历史，暂停时间从总时限中扣除。已耗尽的预算需要显式增加。并行步骤重新认领，顺序步骤在恢复信封或 `get_next_step` 中取得新 `claim_token`，旧凭证提交会被拒绝。`get_step.history` 可查看暂停、恢复、认领和过期记录。
+
+新增管理接口包括 `update_document`、`rename_knowledge_group`、`set_group_visibility`、`merge_memories`、`review_memory_conflict`、`library_review_queue`、`backup_library`、`restore_library`、`export_group` 和 `set_search_aliases`。合并与冲突复核的 `expected_versions` 为与 `memory_ids` 逐项对应的整数数组。修订使用预期版本防止并发覆盖。[知识库管理](knowledge-library.md)
+
+导入接口包括 `start_import`、`retry_import`、`read_import_job`、`list_import_jobs`、`refresh_document` 和 `import_capabilities`。开发和分析产物统一返回 `relay:evidence:<32位ID>`，可由 `read_evidence` 读取和校验，也可加入记忆 `evidence`。[执行接口与参数](execution-tools.md)
+
+文档和记忆返回 `created_at`，表示此版本保存时的 UTC 时间，以及完整 Markdown 正文的 `sha256`。按小节阅读时，哈希仍对应整篇正文。文档还返回稳定来源标识 `source_key`，有来源链接时包含 `source_url`。`list_knowledge_groups` 返回的 `document_count` 和 `memory_count` 按条目计数，每条资料的多个版本计为一条，记忆数量包含草稿、归档和待复核条目。
 
 ## 单步回传信封（唯一出队结构）
 

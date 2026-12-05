@@ -2,6 +2,8 @@
 
 ## 状态转移
 
+使用 `template` 创建的会话在步骤无法完成时进入 `paused`，信封保留 `pause_reason`，`terminal_reason` 为空。调用 `resume_session` 补充输入后可续跑。以下委派流程适用于自定义 `steps` 会话。
+
 ```
 pending → awaiting_primary
   ├─ 判定 completed → completed → 下一步
@@ -24,8 +26,9 @@ pending → awaiting_primary
 | 终止原因 | 触发条件 | 会话状态 |
 |---|---|---|
 | `step_completed` | 所有步骤 completed | completed |
+| `step_blocked` | 旧版模板的阻塞记录，可通过恢复接口续跑 | failed |
 | `max_attempts_reached` | 同一步委派次数达到 `max_attempts`（默认 3） | failed |
-| `wall_time_exceeded` | 会话耗时超过 `max_wall_time_ms`（默认 600000） | failed |
+| `wall_time_exceeded` | 会话耗时超过 `max_wall_time_ms`，模板或并行会话默认 14400000，自定义顺序会话默认 600000 | failed |
 | `token_budget_exceeded` | 累计 token 超过 `max_tokens_budget`（默认 100000） | failed |
 | `backup_unavailable` | 小模型连续失败达到 `max_backup_failures`（默认 2） | failed |
 | `backup_refused` | 小模型也拒绝且 `stop_on_backup_refusal=true`（默认） | failed |
@@ -41,7 +44,7 @@ pending → awaiting_primary
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `max_attempts` | 3 | 同一未完步骤最多委派几次 |
-| `max_wall_time_ms` | 600000 | 会话总时限 |
+| `max_wall_time_ms` | 模板或并行 14400000，自定义顺序 600000 | 会话总时限，单位毫秒 |
 | `max_step_time_ms` | 180000 | 单步时限 |
 | `max_tokens_budget` | 100000 | 会话累计 token 预算（估算） |
 | `max_backup_failures` | 2 | 小模型连续不可用次数 |

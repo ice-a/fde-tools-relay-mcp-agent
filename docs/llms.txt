@@ -2,16 +2,32 @@
 
 Repository: https://github.com/ice-a/fde-tools-relay-mcp-agent
 Website: https://ice-a.github.io/fde-tools-relay-mcp-agent/
+Static demo: https://ice-a.github.io/fde-tools-relay-mcp-agent/demo/
 Installation: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/INSTALL.md
 Skill: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/SKILL.md
 Agent boundaries: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/AGENTS.md
 Single-client workflow: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/references/single-client-workflow.md
 Collaboration API: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/references/collaboration-api.md
+Knowledge library: https://raw.githubusercontent.com/ice-a/fde-tools-relay-mcp-agent/main/references/knowledge-library.md
 
-Relay is a local Python 3.10+ stdio MCP service and read-only dashboard for
-coordinating authorized coding and reverse-engineering tasks. It has no third-party
-runtime dependencies. Hosts create native subagents; Relay records shared tasks,
+The public website and demo are static. Demo data is fictional and stays in page
+memory; it does not connect to loopback services, run commands or expose user data.
+Use dashboard_url from the local tools for the actual workspace.
+
+Relay is a local Python 3.10+ stdio MCP service and management dashboard for
+coordinating authorized coding and reverse-engineering tasks. Its core uses the standard
+library. Dynamic extraction optionally uses Playwright and PDF extraction uses pypdf or pdftotext.
+Hosts create native subagents; Relay records shared tasks,
 roles, dependencies, claims, leases, progress, model labels and known usage.
+Import a single public URL or Markdown with import_document. Search by project
+and groups with search_knowledge. Save source-cited memories with save_memory.
+Use list_task_templates for software development, Web analysis and mobile analysis.
+Use pause_session and resume_session to supply missing inputs without losing completed results.
+Select shared groups explicitly using public_groups. Manage edits, moves, archives,
+memory conflicts and ZIP backups from the library. start_import supports URL lists
+and host-selected local directories with per-item retry. refresh_document checks expected_version.
+Development, browser capture, parser replay and mobile adapters return immutable
+relay:evidence IDs, readable through read_evidence and reusable in memory evidence.
 
 To install when the user authorizes installation:
 1. Download the repository and read INSTALL.md before executing the installer.

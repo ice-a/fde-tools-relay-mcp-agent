@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from handoff_mcp.paths import default_state_dir
-from handoff_mcp.contracts import SERVER_VERSION
+from handoff_mcp.contracts import SERVER_VERSION, TOOL_DEFINITIONS
 from scripts import setup
 
 
@@ -226,7 +226,7 @@ class InstallationTests(unittest.TestCase):
         self.assertTrue(check["stdio_initialize"])
         self.assertTrue(check["list_sessions"])
         self.assertFalse(check["host_connection_verified"])
-        self.assertEqual(check["tools_count"], 12)
+        self.assertEqual(check["tools_count"], len(TOOL_DEFINITIONS))
         self.assertFalse((Path(result["state_dir"]) / ".dashboard").exists())
 
     def test_installed_installer_runs_without_source_cwd(self):

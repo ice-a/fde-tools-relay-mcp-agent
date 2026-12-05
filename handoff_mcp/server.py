@@ -8,6 +8,7 @@ tools/call 返回 content 文本块 + structuredContent；协议错误用 JSON-R
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,8 +20,16 @@ from .contracts import (
     SERVER_VERSION,
     SUPPORTED_PROTOCOL_VERSIONS,
     TOOL_DEFINITIONS,
+    validate_tool_arguments,
 )
 from .engine import HandoffEngine
+from .knowledge import KnowledgeStore
+from .evidence import EvidenceStore
+from .development import DevelopmentTools
+from .web_analysis import WebAnalysisTools
+from .mobile_analysis import MobileAnalysisTools
+from .templates import build_template, knowledge_scope, list_templates
+from .web_import import fetch_document, normalize_url
 
 JSONRPC_PARSE_ERROR = -32700
 JSONRPC_INVALID_REQUEST = -32600
@@ -37,7 +46,56 @@ def _log(message: str) -> None:
 class MCPServer:
     def __init__(self, engine: HandoffEngine, dashboard: Callable[[], str | None] | None = None) -> None:
         self.engine = engine
+        self.library = KnowledgeStore(engine.state_dir)
+        from .import_jobs import ImportJobs
+        self.imports = ImportJobs(self.library)
+        self.evidence = EvidenceStore(engine)
+        self.development = DevelopmentTools(self.evidence)
+        self.web_analysis = WebAnalysisTools(self.evidence)
+        self.mobile = MobileAnalysisTools(self.evidence)
         self.dashboard = dashboard
+        self.library_tools = {
+            "create_knowledge_group": self.library.create_group,
+            "list_knowledge_groups": self.library.list_groups,
+            "import_document": self._import_document,
+            "read_document": self.library.read_document,
+            "search_knowledge": self.library.search,
+            "save_memory": self.library.save_memory,
+            "read_memory": self.library.read_memory,
+            "list_task_templates": list_templates,
+            "pause_session": engine.pause_session,
+            "resume_session": engine.resume_session,
+            "update_document": self.library.update_document,
+            "rename_knowledge_group": self.library.rename_group,
+            "set_group_visibility": self.library.set_group_visibility,
+            "merge_memories": self.library.merge_memories,
+            "review_memory_conflict": self.library.review_memory_conflict,
+            "library_review_queue": self.library.review_queue,
+            "backup_library": self.library.backup_library,
+            "restore_library": self.library.restore_library,
+            "export_group": self.library.export_group,
+            "set_search_aliases": self.library.set_search_aliases,
+            "start_import": self.imports.start_import,
+            "retry_import": self.imports.retry_import,
+            "read_import_job": self.imports.read_import_job,
+            "list_import_jobs": self.imports.list_import_jobs,
+            "refresh_document": self.imports.refresh_document,
+            "import_capabilities": self.imports.import_capabilities,
+            "tool_environment": self.development.tool_environment,
+            "manage_worktree": self.development.manage_worktree,
+            "capture_code_diff": self.development.capture_code_diff,
+            "run_tests": self.development.run_tests,
+            "read_evidence": self.evidence.read,
+            "import_browser_capture": self.web_analysis.import_browser_capture,
+            "record_javascript": self.web_analysis.record_javascript,
+            "replay_parser": self.web_analysis.replay_parser,
+            "inspect_mobile_sample": self.mobile.inspect_mobile_sample,
+            "run_mobile_tool": self.mobile.run_mobile_tool,
+            "import_mobile_artifact": self.mobile.import_mobile_artifact,
+            "compare_mobile_samples": self.mobile.compare_mobile_samples,
+        }
+        self.library_schemas = {tool["name"]: tool["inputSchema"] for tool in TOOL_DEFINITIONS
+                                if tool["name"] in self.library_tools}
         self.tools: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "start_session": self._start_session,
             "get_next_step": self._get_next_step,
@@ -51,6 +109,8 @@ class MCPServer:
             "update_step_progress": lambda args: self.engine.update_step_progress(**args),
             "list_sessions": lambda args: self.engine.list_sessions(),
             "update_relay": self._update_relay,
+            **{name: (lambda args, method=handler: method(**args))
+               for name, handler in self.library_tools.items()},
         }
         self.initialized = False
         self.negotiated_version = PROTOCOL_VERSION
@@ -97,14 +157,63 @@ class MCPServer:
         return info
 
     def _start_session(self, args: dict[str, Any]) -> dict[str, Any]:
-        self._require(args, "task", "steps")
+        self._require(args, "task")
         task = self._string(args, "task")
-        steps = args["steps"]
+        knowledge = None
+        if "template" in args:
+            if "steps" in args:
+                raise ValueError("steps 和 template 只能选择一个")
+            self._require(args, "project")
+            steps, knowledge = build_template(args["template"], task, args["project"],
+                                              args.get("groups"), args.get("context", {}))
+        else:
+            self._require(args, "steps")
+            steps = args["steps"]
+            if "context" in args:
+                raise ValueError("context 适用于模板，自定义步骤用 input.payload")
+            if "project" in args or "groups" in args:
+                self._require(args, "project", "groups")
+                knowledge = knowledge_scope(args["project"], args["groups"])
         policy = args.get("policy")
+        if args.get("public_groups"):
+            if not knowledge:
+                raise ValueError("公共组需要 project 和 groups 或模板")
+            # Search validates visibility and explicit project/group selection.
+            self.library.search(knowledge["project"], knowledge["groups"], public_groups=args["public_groups"], limit=1)
+            knowledge["public_groups"] = args["public_groups"]
         session_id = args.get("session_id")
         if session_id is not None and not isinstance(session_id, str):
             raise ValueError("session_id 必须是字符串")
-        return self.engine.start_session(task, steps, policy, session_id, args.get("execution_mode", "sequential"))
+        return self.engine.start_session(task, steps, policy, session_id,
+                                         args.get("execution_mode", "sequential"), knowledge=knowledge)
+
+    def _import_document(self, *, project: str, group: str, title: str | None = None,
+                         url: str | None = None, markdown: str | None = None,
+                         source_key: str | None = None) -> dict:
+        scope = knowledge_scope(project, [group])
+        if title is not None and (not isinstance(title, str) or not 1 <= len(title.strip()) <= 512):
+            raise ValueError("title 需为 1–512 个字符")
+        if source_key is not None and (not isinstance(source_key, str) or not 1 <= len(source_key.strip()) <= 4096):
+            raise ValueError("source_key 需为 1–4096 个字符")
+        requested_url = normalize_url(url) if url is not None else None
+        source_url = requested_url
+        if markdown is None:
+            if requested_url is None:
+                raise ValueError("请提供 url 或 markdown")
+            fetched_title, markdown, source_url = fetch_document(requested_url)
+            title = title or fetched_title[:512]
+        elif not isinstance(markdown, str) or not markdown.strip():
+            raise ValueError("markdown 需有正文")
+        if not title:
+            heading = re.search(r"^ {0,3}#{1,6}[ \t]+(.+?)\s*$", markdown, re.MULTILINE)
+            title = (heading.group(1).strip() if heading else source_key or requested_url or "")[:512]
+        if not title:
+            raise ValueError("此 Markdown 没有标题，请提供 title 或 source_key")
+        # The submitted URL identifies the source even when its redirect destination changes.
+        identity = source_key or requested_url or title
+        return self.library.store_document(project=scope["project"], group=scope["groups"][0],
+                                           title=title, markdown=markdown, source_key=identity,
+                                           source_url=source_url)
 
     def _claim_next_step(self, args: dict[str, Any]) -> dict[str, Any]:
         self._require(args, "session_id", "agent_id")
@@ -226,7 +335,7 @@ class MCPServer:
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {
                         "name": SERVER_NAME,
-                        "title": "Relay 多 agent 协作与步骤交接",
+                        "title": "Relay 任务与分组文档库",
                         "version": SERVER_VERSION,
                     },
                     "instructions": (
@@ -236,7 +345,12 @@ class MCPServer:
                         "用量只上报已知累计数，费用须给币种，不可推测。任务完成用 report_primary_result"
                         "(agent_id, status=success) 提交；list_sessions 查看共享任务板。"
                         "首次成功调用返回本地工作台地址。用户要求升级软件时用 update_relay(mode=apply)。"
-                        "串行兼容：start_session 注册步骤 → 主模型执行本步 → "
+                        "资料入库用 import_document；知识按 project 和 groups 检索。用 read_document "
+                        "定位版本和小节，save_memory 保存带引用的经验。list_task_templates 查看三种工作流。"
+                        "新会话可用 start_session(task,template,project,groups?) 启动。"
+                        "模板步骤无法完成时暂停，补充输入后可用 resume_session 恢复。"
+                        "run_tests/capture_code_diff、浏览器记录和移动端适配返回可引用的证据。"
+                        "自定义步骤的兼容流程：start_session 注册步骤 → 主模型执行本步 → "
                         "report_primary_result 提交结果；若被判定为拒绝，server 自动委派本地小模型并"
                         "返回仅含本步 input/output/status 的信封 → 主模型用 review_handoff "
                         "accept 或 retry。终止以 envelope.terminal_reason 为准。"
@@ -264,6 +378,9 @@ class MCPServer:
             if not isinstance(arguments, dict):
                 return self._error(request_id, JSONRPC_INVALID_PARAMS, "arguments 必须是对象")
             try:
+                schema = self.library_schemas.get(name)
+                if schema is not None:
+                    validate_tool_arguments(arguments, schema)
                 structured = self.tools[name](arguments)
             except ValueError as exc:
                 # 参数/业务校验失败按工具执行错误处理，返回 isError，避免中断会话

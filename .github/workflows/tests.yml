@@ -26,3 +26,25 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests -v
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install browser test runtime
+        run: |
+          python -m pip install playwright pypdf
+          python -m playwright install --with-deps chromium
+      - name: Verify library management and task board
+        env:
+          RELAY_BROWSER_TESTS: '1'
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests -p test_library_board.py -v
+          python -m unittest discover -s tests -p test_import_jobs.py -v
+          python tests/browser_dashboard.py
+          python tests/browser_pages.py

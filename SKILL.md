@@ -4,7 +4,7 @@ description: "使用 Relay MCP 协调授权逆向分析或编码任务中的单�
 metadata:
   display_name_zh: "多 Agent 协作任务板"
   display_name_en: "Relay Agent Workspace"
-  version: "1.3.1"
+  version: "1.5.0"
 ---
 
 # relay-mcp
@@ -24,6 +24,10 @@ python scripts/setup.py install --client generic
 用户说「打开工作台」时，调用 `list_sessions` 并给出返回的 `dashboard_url`。默认桌面环境会自动打开一次。同一状态目录的后续调用复用该地址。
 
 用户说「更新任务进度」时，用已认领步骤的 `agent_id` 和 `claim_token` 调用 `update_step_progress`。用户说「检查 Relay 软件更新」时，调用 `update_relay(mode="check")`。用户要求升级软件时才用 `mode="apply"`，报告 `previous_version`、`installed_version` 和是否需要重连。旧版没有此工具时，按 [INSTALL.md 第 6 节](INSTALL.md#6-升级与解除注册) 从新版源码首次升级。
+
+## 分组文档库与模板
+
+从链接建库、复用经验或启动领域任务时，先确定项目与分组。使用 `import_document` 保存正文，`search_knowledge` 检索指定分组，`read_document` 定位版本和章节。Agent 对照来源后用 `save_memory` 写入经验。项目已验证的结论附实际测试或观察记录。任务结果的 `artifacts` 可引用工具返回的快照。软件开发、Web 和移动端的步骤可用 `list_task_templates` 查看，通过 `start_session(template=..., project=..., task=...)` 启动。[文档库和任务模板](references/knowledge-library.md)
 
 ## 多 agent 协作流程
 
@@ -57,7 +61,9 @@ python scripts/setup.py install --client generic
 | 循环、终止原因、策略字段 | `references/lifecycle-and-termination.md` |
 | 安装、全局 MCP 配置、隐私边界、调试 | `references/local-mcp-environment.md` |
 
-## 兼容的串行交接流程（仅 sequential 会话）
+## 兼容的串行交接流程（自定义 steps 的 sequential 会话）
+
+使用 `template` 创建的会话遇到无法完成的步骤时，进入 `paused` 并保留 `pause_reason`。用 `resume_session` 补充本步输入后续跑，按恢复后返回的凭证提交。
 
 1. **拆步骤**：每个 step 只含一个原子目标，`depends_on` 只能引用前序步骤 id。
 2. `start_session(task, steps, policy?)`，取回 `next_step`。
@@ -77,6 +83,9 @@ python scripts/setup.py install --client generic
 - `status` 必须显式传；文本拒绝识别只做兜底。
 - 主动委派后仍必须 `review_handoff(accept|retry)`，不能跳过审阅直接推进下一步。
 - `terminal_reason` 是唯一终止权威；不要自行判断“差不多了”就绕过 review。
+- 暂停用 `pause_session`，恢复用 `resume_session`。并行步骤恢复后重新认领，顺序步骤使用返回信封中的新 `claim_token`。
+- 公共组通过 `public_groups` 显式选择。`library_review_queue` 查看来源变化和冲突记忆，复核后再更新记忆。
+- 调用执行适配前用 `tool_environment` 检查工具。将 `relay:evidence:<id>` 产物写入任务结果或记忆 `evidence`。[执行适配](references/execution-tools.md)
 - 用户中止时调用 `abort_session`，不要靠不回复结束。
 - 向用户展示委派结果时说明 `actor`、`attempt` 与 `refusal.reason`，便于审计。
 - 本机端口、密钥、profile 路径写 `*.local.md`，不得进仓库。

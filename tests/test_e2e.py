@@ -376,6 +376,15 @@ class MCPProtocolTests(unittest.TestCase):
                     "delegate_step", "review_handoff", "get_step", "session_status",
                     "abort_session",
                     "claim_next_step", "update_step_progress", "list_sessions", "update_relay",
+                    "create_knowledge_group", "list_knowledge_groups", "import_document", "read_document",
+                    "search_knowledge", "save_memory", "read_memory", "list_task_templates",
+                    "pause_session", "resume_session", "update_document", "rename_knowledge_group",
+                    "set_group_visibility", "merge_memories", "review_memory_conflict", "library_review_queue",
+                    "backup_library", "restore_library", "export_group", "set_search_aliases",
+                    "start_import", "retry_import", "read_import_job", "list_import_jobs", "refresh_document",
+                    "import_capabilities", "tool_environment", "manage_worktree", "capture_code_diff",
+                    "run_tests", "read_evidence", "import_browser_capture", "record_javascript", "replay_parser",
+                    "inspect_mobile_sample", "run_mobile_tool", "import_mobile_artifact", "compare_mobile_samples",
                 },
             )
             for tool in listed["result"]["tools"]:

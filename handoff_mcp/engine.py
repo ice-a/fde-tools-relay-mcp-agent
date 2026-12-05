@@ -20,6 +20,7 @@ from typing import Any
 
 from .adapters import BackupAdapter, BackupModelError
 from .contracts import (
+    SNAPSHOT_ARTIFACT_RE,
     normalize_policy,
     progress_summary,
     scoped_input,
@@ -127,6 +128,9 @@ class HandoffEngine:
         policy = session["policy"]
         return {
             "session_id": session["session_id"],
+            "state": session["state"],
+            "pause_reason": session.get("pause_reason"),
+            **({"knowledge": session["knowledge"]} if "knowledge" in session else {}),
             "step_id": step["id"],
             "index": step["index"],
             "status": step["status"],
@@ -149,6 +153,8 @@ class HandoffEngine:
             "next_action": step["next_action"],
             "terminal_reason": session["terminal_reason"],
             "elapsed_ms": step["elapsed_ms"],
+            "history": step.get("history", []),
+            "analysis_artifacts": step.get("analysis_artifacts", []),
             "progress": progress_summary(session["steps"]),
         }
 
@@ -197,6 +203,69 @@ class HandoffEngine:
             self._terminate(session, "token_budget_exceeded")
             return True
         return False
+
+    def _pause(self, session, reason):
+        session.update(state="paused", terminal_reason=None, pause_reason=reason,
+                       paused_ts=time.time())
+        session.setdefault("history", []).append({"event": "paused", "reason": reason, "at": _now()})
+        for step in session["steps"]:
+            if step["status"] == "completed":
+                continue
+            step.setdefault("history", []).append({"event": "paused", "at": _now(),
+                "status": step["status"], "owner": step.get("owner"),
+                "claim_token": step.get("claim_token"), "lease_expires_at": step.get("lease_expires_at")})
+            step["claim_token"] = uuid.uuid4().hex
+            step["lease_expires_at"] = None
+            step["next_action"] = "stop"
+
+    def pause_session(self, session_id, reason=""):
+        if not isinstance(reason, str) or len(reason) > 2000:
+            raise HandoffError("reason 必须是最多 2000 字符的文本")
+        with self._lock:
+            session = self._load(session_id)
+            self._require_active(session)
+            self._pause(session, reason)
+            self._save(session)
+            return {"session_id": session_id, "state": "paused", "pause_reason": reason}
+
+    def resume_session(self, session_id, inputs=None, policy=None):
+        if inputs is not None and (not isinstance(inputs, dict) or any(not isinstance(v, dict) for v in inputs.values())):
+            raise HandoffError("inputs 必须是按 step_id 索引的 payload 补充对象")
+        with self._lock:
+            session = self._load(session_id)
+            if session["state"] not in ("paused", "failed"):
+                raise InvalidStepStateError("只有暂停或失败的会话可以恢复")
+            for step_id in inputs or {}:
+                if self._find_step(session, step_id)["status"] == "completed":
+                    raise HandoffError("不能修改已完成步骤的输入")
+            updated_policy = normalize_policy({**session["policy"], **(policy or {})})
+            # Pause time does not consume the wall-clock budget. Failed budgets require an explicit increase.
+            if session.get("paused_ts"):
+                session["started_ts"] += time.time() - session["paused_ts"]
+            if session["tokens_used"] > updated_policy["max_tokens_budget"] or (time.time() - session["started_ts"]) * 1000 > updated_policy["max_wall_time_ms"]:
+                raise HandoffError("预算已耗尽，请通过 policy 显式增加对应预算")
+            session.setdefault("history", []).append({"event": "resumed", "at": _now(),
+                "previous_reason": session.get("terminal_reason") or session.get("pause_reason"),
+                "inputs": inputs or {}, "policy": policy or {}})
+            session.update(state="running", terminal_reason=None, policy=updated_policy)
+            session.pop("paused_ts", None)
+            session.pop("pause_reason", None)
+            for step in session["steps"]:
+                if step["status"] == "completed":
+                    continue
+                step["input"].setdefault("payload", {}).update((inputs or {}).get(step["id"], {}))
+                step.setdefault("history", []).append({"event": "resumed", "at": _now(),
+                    "status": step["status"], "owner": step.get("owner"), "claim_token": step.get("claim_token")})
+                step.update(claim_token=uuid.uuid4().hex, lease_expires_at=None, next_action="continue", updated_at=_now())
+                if step["status"] != "delegated":
+                    step.update(status="pending", owner=step.get("assigned_owner"))
+                    if session.get("execution_mode") == "parallel":
+                        step["claim_token"] = None
+            first = self._next_actionable_step(session) if session.get("execution_mode") != "parallel" else None
+            self._save(session)
+            return {"session_id": session_id, "state": "running",
+                    "next_step": self._envelope(session, first) if first else None,
+                    "progress": progress_summary(session["steps"])}
 
     def _delegate(self, session: dict[str, Any], step: dict[str, Any], feedback: str) -> dict[str, Any]:
         """对同一未完步骤发起一次（或下一轮）小模型委派。"""
@@ -300,6 +369,8 @@ class HandoffEngine:
         policy: dict[str, Any] | None = None,
         session_id: str | None = None,
         execution_mode: str = "sequential",
+        *,
+        knowledge: dict | None = None,
     ) -> dict[str, Any]:
         if not isinstance(task, str) or not task.strip():
             raise HandoffError("task 必须是非空字符串")
@@ -307,7 +378,7 @@ class HandoffEngine:
         normalized_policy = normalize_policy(policy)
         if execution_mode not in ("sequential", "parallel"):
             raise HandoffError("execution_mode 只能为 sequential 或 parallel")
-        if execution_mode == "parallel" and "max_wall_time_ms" not in (policy or {}):
+        if (execution_mode == "parallel" or (knowledge or {}).get("template")) and "max_wall_time_ms" not in (policy or {}):
             normalized_policy["max_wall_time_ms"] = 4 * 60 * 60 * 1000
         session_id = session_id or uuid.uuid4().hex[:12]
         if self._path(session_id).exists():
@@ -315,6 +386,7 @@ class HandoffEngine:
 
         session: dict[str, Any] = {
             "session_id": session_id,
+            **({"knowledge": knowledge} if knowledge is not None else {}),
             "task": task,
             "execution_mode": execution_mode,
             "policy": normalized_policy,
@@ -354,6 +426,7 @@ class HandoffEngine:
             self._save(session)
             return {
                 "session_id": session_id,
+                **({"knowledge": knowledge} if knowledge is not None else {}),
                 "policy": normalized_policy,
                 "next_step": self._envelope(session, first) if first else None,
                 "progress": progress_summary(session["steps"]),
@@ -425,6 +498,9 @@ class HandoffEngine:
                 )
                 step["next_action"] = "continue"
                 self._maybe_complete_session(session)
+            elif session.get("knowledge", {}).get("template"):
+                step["actor"] = "primary"
+                self._pause(session, reason or "step_blocked")
             else:
                 step["actor"] = "primary"
                 self._delegate(session, step, feedback="")
@@ -522,7 +598,7 @@ class HandoffEngine:
     def _check_owner(step: dict[str, Any], agent_id: str | None, claim_token: str | None = None) -> None:
         if step.get("owner") and step["owner"] != agent_id:
             raise InvalidStepStateError("agent_id 必须与步骤 owner 一致")
-        if step.get("claim_token") and step["claim_token"] != claim_token:
+        if (step.get("claim_token") or claim_token) and step.get("claim_token") != claim_token:
             raise InvalidStepStateError("claim_token 已失效，请使用最新认领返回的 token")
         if step["status"] == "awaiting_primary" and step.get("lease_expires_at") and time.time() >= step["lease_expires_at"]:
             raise InvalidStepStateError("任务租约已到期，请先重新认领")
@@ -556,6 +632,8 @@ class HandoffEngine:
                 # Expiry releases work ownership, not the identity of an assigned role.
                 for item in session["steps"]:
                     if (item.get("lease_expires_at") or now + 1) <= now and item["status"] == "awaiting_primary":
+                        item.setdefault("history", []).append({"event": "lease_expired", "at": _now(),
+                            "owner": item.get("owner"), "claim_token": item.get("claim_token")})
                         item.update(status="pending", owner=item.get("assigned_owner"), lease_expires_at=None)
                         item["updated_at"] = _now()
                         changed = True
@@ -575,6 +653,8 @@ class HandoffEngine:
                                 claim_token=uuid.uuid4().hex,
                                 lease_expires_at=now + lease_seconds, lease_seconds=lease_seconds,
                                 updated_at=_now(), started_at=item.get("started_at") or _now())
+                    item.setdefault("history", []).append({"event": "claimed", "at": _now(),
+                        "owner": agent_id, "claim_token": item["claim_token"]})
                     selected = item
                     changed = True
                     break
@@ -654,8 +734,16 @@ class HandoffEngine:
                     info["backup_usage"] = step.get("backup_usage", {})
                     info["attempt"] = step.get("attempt", 0)
                     info["started_at"] = step.get("started_at")
+                    info["analysis_artifacts"] = step.get("analysis_artifacts", [])
+                    artifacts = (step.get("output") or {}).get("artifacts", [])
+                    references = [ref for ref in artifacts
+                                  if isinstance(ref, str) and SNAPSHOT_ARTIFACT_RE.fullmatch(ref)]
+                    if references:
+                        info["knowledge_artifacts"] = references
                 sessions.append({"session_id": session["session_id"], "task": session["task"],
+                                 **({"knowledge": session["knowledge"]} if "knowledge" in session else {}),
                                  "state": session["state"], "execution_mode": session.get("execution_mode", "sequential"),
+                                 "pause_reason": session.get("pause_reason"),
                                  "created_at": session["created_at"], "updated_at": session["updated_at"],
                                  "terminal_reason": session["terminal_reason"], "steps": progress})
             except (ValueError, KeyError, TypeError):
@@ -669,6 +757,9 @@ class HandoffEngine:
             return {
                 "session_id": session_id,
                 "state": session["state"],
+                "pause_reason": session.get("pause_reason"),
+                "history": session.get("history", []),
+                **({"knowledge": session["knowledge"]} if "knowledge" in session else {}),
                 "terminal_reason": session["terminal_reason"],
                 "policy": session["policy"],
                 "execution_mode": session.get("execution_mode", "sequential"),

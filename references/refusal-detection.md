@@ -19,6 +19,6 @@
 
 **主模型应始终显式传 `status`**，文本模式只做兜底——正文中出现否定词可能被误判。
 
-`inability`（超时、限流、格式不符）与 `refused` 走同一委派路径；两者都会触发 `attempt + 1`。
+自定义 `steps` 会话中，`inability`（超时、限流、格式不符）与 `refused` 走同一委派路径，两者都会触发 `attempt + 1`。使用 `template` 创建的会话遇到这两类结果时，以 `step_blocked` 结束并保留原因。
 
 `done_when` 是自然语言判据，server 不做语义判定；语义完成度由主模型在 `status` 中声明，server 只校验结构化部分（`type` / `schema` / `required`）。

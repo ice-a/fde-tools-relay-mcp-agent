@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const labels = {pending:'待认领', awaiting_primary:'工作中', delegated:'待审阅', completed:'已完成', failed:'失败', aborted:'已中止'};
+labels.paused = '已暂停';
 const roles = {'static-analysis':'静态分析', 'dynamic-analysis':'动态分析', 'protocol-analysis':'协议与算法', implementation:'代码实现', verification:'独立验证', coordinator:'协调与整合'};
 const formatter = new Intl.NumberFormat('zh-CN');
 const number = value => formatter.format(value);
@@ -9,6 +10,9 @@ const time = value => new Date(value).toLocaleTimeString('zh-CN', {hour12:false}
 const isStale = s => s.status === 'awaiting_primary' && s.lease_expires_at != null && Date.now() / 1000 >= s.lease_expires_at;
 const active = s => ['awaiting_primary', 'delegated'].includes(s.status) && !isStale(s);
 let board = {sessions:[]}, selected = '', filter = 'all', busy = false;
+const boardLink = new URLSearchParams(location.search);
+let requestedStep = boardLink.get('step');
+let sessionAction = '', sessionActionTarget = '', csrfToken;
 
 function text(node, value) {
   const content = String(value);
@@ -61,6 +65,12 @@ function setFilter(value) {
   renderSession();
 }
 function choose(id) {
+  if (boardLink.has('session') && boardLink.get('session') !== id) {
+    requestedStep = null;
+    boardLink.delete('session');
+    boardLink.delete('step');
+    history.replaceState(null, '', '/');
+  }
   selected = id;
   try { localStorage.setItem('relay-session', id); } catch {}
   render();
@@ -149,6 +159,27 @@ function updateStep(node, s) {
     hide(field, !detail);
     if (detail) text(field, detail);
   }
+  const artifacts = s.knowledge_artifacts || [];
+  const pinned = el('.pinned-items');
+  hide(pinned, !artifacts.length);
+  reconcile(pinned.querySelector('div'), artifacts, artifact => artifact, () => document.createElement('a'),
+    (link, artifact) => {
+      const [, kind, id, version] = artifact.split(':');
+      const href = '/library?' + new URLSearchParams({artifact});
+      if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+      if (link.title !== artifact) link.title = artifact;
+      text(link, (kind === 'memory' ? '记忆 ' : '文档 ') + id.slice(0, 8) + ' · v' + version);
+    });
+  const evidence = s.analysis_artifacts || [];
+  const analysis = el('.analysis-items');
+  hide(analysis, !evidence.length);
+  reconcile(analysis.querySelector('div'), evidence, artifact => artifact, () => document.createElement('a'),
+    (link, artifact) => {
+      const href = '/evidence?' + new URLSearchParams({artifact});
+      if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+      if (link.title !== artifact) link.title = artifact;
+      text(link, '证据 ' + artifact.split(':').pop().slice(0, 8));
+    });
 }
 function matchesFilter(step) {
   if (filter === 'all') return true;
@@ -159,13 +190,35 @@ function matchesFilter(step) {
 function renderSession() {
   const session = board.sessions.find(s => s.session_id === selected), steps = session?.steps || [];
   text($('subtitle'), session?.task || '观察每个 agent 的任务、进度与实际用量。');
+  const scope = session?.knowledge;
+  hide($('session-library'), !scope);
+  if (scope) {
+    const params = new URLSearchParams({project:scope.project});
+    for (const group of scope.groups) params.append('group', group);
+    const href = '/library?' + params;
+    if ($('session-library').getAttribute('href') !== href) $('session-library').setAttribute('href', href);
+    text($('session-library'), '文档库 / ' + scope.project + ' / ' + scope.groups.join(' · '));
+  }
   text($('mode'), session ? session.execution_mode.toUpperCase() : 'NO SESSION');
+  hide($('session-controls'), !session || session.state === 'completed');
+  hide($('pause-session'), session?.state !== 'running');
+  hide($('resume-session'), !session || !['paused','failed','aborted'].includes(session.state));
   renderMetrics(steps, session);
   text($('count-all'), steps.length);
   const search = $('search').value.toLowerCase().trim();
   const visible = steps.filter(s => matchesFilter(s) && [s.goal, s.owner, s.role, s.model].some(x => String(x || '').toLowerCase().includes(search)));
   const key = s => JSON.stringify([selected, s.step_id]);
   reconcile($('steps'), visible, key, () => clone('step'), updateStep);
+  if (requestedStep && selected === boardLink.get('session')) {
+    const stepKey = JSON.stringify([selected, requestedStep]);
+    const card = Array.from($('steps').children).find(node => node.dataset.key === stepKey);
+    if (card) {
+      requestedStep = null;
+      card.tabIndex = -1;
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:'center'});
+    }
+  }
   hide($('empty-board'), steps.length > 0);
   hide($('empty-filter'), !steps.length || visible.length > 0);
   const recent = steps.filter(s => s.updated_at).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 7);
@@ -199,6 +252,7 @@ async function refresh() {
   } finally { busy = false; }
 }
 try { selected = localStorage.getItem('relay-session') || ''; } catch {}
+if (boardLink.has('session')) selected = boardLink.get('session');
 $('session').addEventListener('change', event => choose(event.target.value));
 $('sessions').addEventListener('click', event => {
   const button = event.target.closest('button[data-key]');
@@ -209,6 +263,51 @@ document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('clic
 $('refresh').addEventListener('click', refresh);
 $('guide-toggle').addEventListener('click', () => { $('guide').hidden = !$('guide').hidden; });
 $('guide-close').addEventListener('click', () => { $('guide').hidden = true; });
+function editSession(action) {
+  sessionAction = action;
+  sessionActionTarget = selected;
+  const pause = action === 'pause_session';
+  text($('session-dialog-title'), pause ? '暂停任务' : '补充输入并续跑');
+  text($('session-dialog-submit'), pause ? '暂停' : '续跑未完成步骤');
+  hide($('pause-reason-label'), !pause);
+  hide($('resume-inputs-label'), pause);
+  hide($('resume-policy-label'), pause);
+  hide($('session-dialog-error'), true);
+  $('pause-reason').value = $('resume-inputs').value = $('resume-policy').value = '';
+  $('session-dialog').showModal();
+}
+$('pause-session').addEventListener('click', () => editSession('pause_session'));
+$('resume-session').addEventListener('click', () => editSession('resume_session'));
+$('session-dialog-close').addEventListener('click', () => $('session-dialog').close());
+$('session-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('session-dialog-submit').disabled = true;
+  hide($('session-dialog-error'), true);
+  try {
+    if (!csrfToken) {
+      const security = await fetch('/api/security', {cache:'no-store'});
+      if (!security.ok) throw new Error('无法读取管理凭证，请刷新页面');
+      csrfToken = (await security.json()).csrf_token;
+    }
+    const args = {session_id:sessionActionTarget};
+    if (sessionAction === 'pause_session') args.reason = $('pause-reason').value;
+    else {
+      args.inputs = JSON.parse($('resume-inputs').value.trim() || '{}');
+      if ($('resume-policy').value.trim()) args.policy = JSON.parse($('resume-policy').value);
+    }
+    const response = await fetch('/api/session/action', {method:'POST', headers:{
+      'Content-Type':'application/json', 'X-Relay-CSRF':csrfToken
+    }, body:JSON.stringify({action:sessionAction, arguments:args})});
+    const result = await response.json().catch(() => ({error:'HTTP ' + response.status}));
+    if (!response.ok) throw new Error(result.error);
+    $('session-dialog').close();
+    text($('session-action-status'), sessionAction === 'pause_session' ? '任务已暂停。' : '未完成步骤已恢复。');
+    await refresh();
+  } catch (error) {
+    text($('session-dialog-error'), error.message);
+    hide($('session-dialog-error'), false);
+  } finally { $('session-dialog-submit').disabled = false; }
+});
 setFilter('all');
 refresh();
 setInterval(refresh, 2000);

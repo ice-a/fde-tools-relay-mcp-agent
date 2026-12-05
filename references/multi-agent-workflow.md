@@ -2,7 +2,7 @@
 
 ## 目标和现状
 
-本仓库通过 MCP stdio 提供共享步骤队列、依赖/角色/写入边界、原子认领、租约、进度和用量记录，并提供本地只读任务板。它不会启动多个 Codex/Claude agent，也不提供 artifact 内容仓库或跨机器调度。
+本仓库通过 MCP stdio 提供共享步骤队列、依赖/角色/写入边界、原子认领、租约、进度和用量记录，并提供本地任务与文档管理工作台。执行适配器将日志和分析产物归档到状态目录的 `evidence/`，可通过任务卡查看。真实 Agent 由宿主启动，所有协作客户端使用同一个绝对状态目录。[执行适配与证据](execution-tools.md)
 
 由协调 agent 建立 `execution_mode="parallel"` 会话。可在一个客户端中使用宿主原生子代理，也可在 Codex、Claude Code 等工具中分别运行 worker。单客户端流程见 [single-client-workflow.md](single-client-workflow.md)。所有执行者连接同一个状态目录，传递同一个 session_id，通过 `claim_next_step` 领取就绪工作。共享目录内并行改代码时，使用独立 worktree/分支；分析结论通过 artifact 文件交接。完整工具参数见 [collaboration-api.md](collaboration-api.md)。
 

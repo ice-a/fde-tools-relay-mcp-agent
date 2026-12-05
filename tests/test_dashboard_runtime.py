@@ -12,8 +12,9 @@ from unittest.mock import Mock, patch
 from urllib.request import urlopen
 
 from handoff_mcp.adapters import MockAdapter
+from handoff_mcp.contracts import SERVER_VERSION
 from handoff_mcp.dashboard import create_dashboard
-from handoff_mcp.dashboard_runtime import DashboardLauncher
+from handoff_mcp.dashboard_runtime import DashboardLauncher, instance_at, state_identity
 from handoff_mcp.engine import HandoffEngine
 from handoff_mcp.server import MCPServer
 
@@ -62,6 +63,30 @@ class DashboardLaunchTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join()
+
+    def test_discovery_rejects_previous_dashboard_version(self):
+        with patch("handoff_mcp.dashboard.SERVER_VERSION", "1.3.1", create=True):
+            previous = create_dashboard(self.engine, 0)
+        current = create_dashboard(self.engine, 0)
+        servers = [previous, current]
+        threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
+        for thread in threads:
+            thread.start()
+        try:
+            identity = state_identity(self.state)
+            self.assertIsNone(instance_at(previous.server_port, identity))
+            self.assertIsNotNone(instance_at(current.server_port, identity))
+            with urlopen(f"http://127.0.0.1:{current.server_port}/health", timeout=3) as response:
+                self.assertEqual(json.load(response)["version"], SERVER_VERSION)
+            launcher = DashboardLauncher(self.state, previous.server_port, "server")
+            with patch.object(launcher, "start", return_value=(current.server_port, "current")) as start:
+                self.assertEqual(launcher(), f"http://127.0.0.1:{current.server_port}")
+                start.assert_called_once()
+        finally:
+            for server, thread in zip(servers, threads):
+                server.shutdown()
+                server.server_close()
+                thread.join()
 
     def test_concurrent_stdio_clients_share_fallback_port_and_real_board(self):
         # Occupy the preferred port with a dashboard belonging to a different state.
